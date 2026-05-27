@@ -19,6 +19,15 @@ const (
 	PaneRuns
 )
 
+// Screen identifies which screen is displayed.
+type Screen int
+
+const (
+	ScreenWorkflowRuns Screen = iota
+	ScreenRunDetail
+	ScreenTrend
+)
+
 // App is the root Bubble Tea model: header + two-pane content + status bar.
 type App struct {
 	store  *store.Store
@@ -30,6 +39,7 @@ type App struct {
 	pollCh    <-chan poller.PollResult
 	boostCh   chan<- int64
 
+	screen      Screen
 	focusedPane    Pane
 	workflowCursor int
 	workflowOffset int
@@ -38,6 +48,15 @@ type App struct {
 	workflows      []store.Workflow
 	runs           []store.Run
 	selectedWfID   int64
+
+	selectedRun  store.Run
+	jobs         []store.Job
+	steps        []store.Step
+	jobCursor    int
+	jobOffset    int
+	trendPoints  []store.TrendPoint
+	trendTitle   string
+	prevScreen   Screen
 
 	header    Header
 	statusBar StatusBar
@@ -104,42 +123,15 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 
-		// pane-specific
-		switch a.focusedPane {
-		case PaneWorkflows:
+		switch a.screen {
+		case ScreenWorkflowRuns:
+			return a.updateWorkflowRuns(msg)
+		case ScreenRunDetail:
+			return a.updateRunDetail(msg)
+		case ScreenTrend:
 			switch msg.String() {
-			case "j", "down":
-				if len(a.workflows) > 0 && a.workflowCursor < len(a.workflows)-1 {
-					a.workflowCursor++
-					a.workflowOffset = clampOffset(a.workflowCursor, a.workflowOffset, a.contentHeight()-1)
-				}
-			case "k", "up":
-				if a.workflowCursor > 0 {
-					a.workflowCursor--
-					a.workflowOffset = clampOffset(a.workflowCursor, a.workflowOffset, a.contentHeight()-1)
-				}
-			case "enter":
-				a.focusedPane = PaneRuns
-				if len(a.workflows) > 0 {
-					a.selectedWfID = a.workflows[a.workflowCursor].GithubID
-				}
-				return a, a.loadRuns
-			}
-
-		case PaneRuns:
-			switch msg.String() {
-			case "j", "down":
-				if len(a.runs) > 0 && a.runCursor < len(a.runs)-1 {
-					a.runCursor++
-					a.runOffset = clampOffset(a.runCursor, a.runOffset, a.contentHeight()-1)
-				}
-			case "k", "up":
-				if a.runCursor > 0 {
-					a.runCursor--
-					a.runOffset = clampOffset(a.runCursor, a.runOffset, a.contentHeight()-1)
-				}
 			case "esc":
-				a.focusedPane = PaneWorkflows
+				a.screen = a.prevScreen
 			}
 		}
 		return a, nil
@@ -157,6 +149,26 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.runs = msg.Runs
 		a.runCursor = 0
 		a.runOffset = 0
+		return a, nil
+
+	case JobsLoadedMsg:
+		a.jobs = msg.Jobs
+		a.jobCursor = 0
+		a.jobOffset = 0
+		a.steps = nil
+		if len(a.jobs) > 0 {
+			return a, a.loadSteps
+		}
+		return a, nil
+
+	case StepsLoadedMsg:
+		a.steps = msg.Steps
+		return a, nil
+
+	case TrendDataMsg:
+		a.trendPoints = msg.Points
+		a.trendTitle = msg.Title
+		a.screen = ScreenTrend
 		return a, nil
 
 	case PollCompleteMsg:
@@ -183,6 +195,17 @@ func (a *App) View() tea.View {
 }
 
 func (a *App) render() string {
+	switch a.screen {
+	case ScreenRunDetail:
+		return a.renderDetailScreen()
+	case ScreenTrend:
+		return a.renderTrendScreen()
+	default:
+		return a.renderWorkflowRunsScreen()
+	}
+}
+
+func (a *App) renderWorkflowRunsScreen() string {
 	headerStr := a.header.View()
 
 	wfWidth := a.width * 30 / 100
@@ -319,6 +342,225 @@ func (a *App) renderRuns(width int) string {
 	return strings.Join(lines, "\n")
 }
 
+func (a *App) updateWorkflowRuns(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch a.focusedPane {
+	case PaneWorkflows:
+		switch msg.String() {
+		case "j", "down":
+			if len(a.workflows) > 0 && a.workflowCursor < len(a.workflows)-1 {
+				a.workflowCursor++
+				a.workflowOffset = clampOffset(a.workflowCursor, a.workflowOffset, a.contentHeight()-1)
+			}
+		case "k", "up":
+			if a.workflowCursor > 0 {
+				a.workflowCursor--
+				a.workflowOffset = clampOffset(a.workflowCursor, a.workflowOffset, a.contentHeight()-1)
+			}
+		case "enter":
+			a.focusedPane = PaneRuns
+			if len(a.workflows) > 0 {
+				a.selectedWfID = a.workflows[a.workflowCursor].GithubID
+			}
+			return a, a.loadRuns
+		}
+
+	case PaneRuns:
+		switch msg.String() {
+		case "j", "down":
+			if len(a.runs) > 0 && a.runCursor < len(a.runs)-1 {
+				a.runCursor++
+				a.runOffset = clampOffset(a.runCursor, a.runOffset, a.contentHeight()-1)
+			}
+		case "k", "up":
+			if a.runCursor > 0 {
+				a.runCursor--
+				a.runOffset = clampOffset(a.runCursor, a.runOffset, a.contentHeight()-1)
+			}
+		case "enter":
+			if len(a.runs) > 0 {
+				a.screen = ScreenRunDetail
+				a.selectedRun = a.runs[a.runCursor]
+				a.jobCursor = 0
+				a.jobOffset = 0
+				a.jobs = nil
+				a.steps = nil
+				select {
+				case a.boostCh <- a.selectedRun.GithubID:
+				default:
+				}
+				return a, a.loadJobs
+			}
+		case "t":
+			if a.selectedWfID != 0 {
+				a.prevScreen = ScreenWorkflowRuns
+				return a, a.loadTrendData
+			}
+		case "esc":
+			a.focusedPane = PaneWorkflows
+		}
+	}
+	return a, nil
+}
+
+func (a *App) updateRunDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "j", "down":
+		if len(a.jobs) > 0 && a.jobCursor < len(a.jobs)-1 {
+			a.jobCursor++
+			a.jobOffset = clampOffset(a.jobCursor, a.jobOffset, a.detailJobVisible())
+			return a, a.loadSteps
+		}
+	case "k", "up":
+		if a.jobCursor > 0 {
+			a.jobCursor--
+			a.jobOffset = clampOffset(a.jobCursor, a.jobOffset, a.detailJobVisible())
+			return a, a.loadSteps
+		}
+	case "t":
+		a.prevScreen = ScreenRunDetail
+		return a, a.loadTrendData
+	case "esc":
+		a.screen = ScreenWorkflowRuns
+	}
+	return a, nil
+}
+
+func (a *App) detailJobVisible() int {
+	// reserve: header(1) + run info(1) + blank(1) + "Jobs:"(1) = 4 top lines
+	// bottom: status bar(1)
+	h := a.height - 5
+	if h < 1 {
+		h = 1
+	}
+	return h
+}
+
+func (a *App) renderDetailScreen() string {
+	headerStr := a.header.View()
+
+	r := a.selectedRun
+	glyph := StatusGlyph(r.Status, r.Conclusion)
+	glyphStyle := lipgloss.NewStyle().Foreground(StatusColor(r.Status, r.Conclusion))
+	durStr := ""
+	if r.DurationMs > 0 {
+		durStr = FormatDuration(r.DurationMs)
+	} else if r.Status == "in_progress" {
+		durStr = "running"
+	}
+
+	runInfo := fmt.Sprintf(" #%d  %s %s  %s  %s  %s",
+		r.RunNumber,
+		glyphStyle.Render(glyph),
+		r.Event,
+		truncate(r.HeadBranch, 30),
+		r.Actor,
+		durStr,
+	)
+
+	titleStyle := lipgloss.NewStyle().Foreground(ColorPrimary).Bold(true)
+	dimStyle := lipgloss.NewStyle().Foreground(ColorSecondary)
+
+	var lines []string
+	lines = append(lines, runInfo)
+	lines = append(lines, "")
+	lines = append(lines, titleStyle.Render(" Jobs"))
+
+	if len(a.jobs) == 0 {
+		lines = append(lines, dimStyle.Render("  (loading...)"))
+	} else {
+		visible := a.detailJobVisible()
+		end := a.jobOffset + visible
+		if end > len(a.jobs) {
+			end = len(a.jobs)
+		}
+		for i := a.jobOffset; i < end; i++ {
+			j := a.jobs[i]
+			cursor := "  "
+			style := lipgloss.NewStyle()
+			if i == a.jobCursor {
+				cursor = "> "
+				style = lipgloss.NewStyle().Bold(true)
+			}
+			jGlyph := StatusGlyph(j.Status, j.Conclusion)
+			jGlyphStyle := lipgloss.NewStyle().Foreground(StatusColor(j.Status, j.Conclusion))
+			jDur := ""
+			if j.DurationMs > 0 {
+				jDur = FormatDuration(j.DurationMs)
+			}
+			line := cursor + jGlyphStyle.Render(jGlyph) + " " + style.Render(j.Name)
+			if jDur != "" {
+				line += dimStyle.Render("  "+jDur)
+			}
+			lines = append(lines, line)
+		}
+	}
+
+	lines = append(lines, "")
+	lines = append(lines, titleStyle.Render(" Steps"))
+
+	if len(a.steps) == 0 {
+		if len(a.jobs) == 0 {
+			lines = append(lines, dimStyle.Render("  (loading...)"))
+		} else {
+			lines = append(lines, dimStyle.Render("  (no steps)"))
+		}
+	} else {
+		for _, s := range a.steps {
+			sGlyph := StatusGlyph(s.Status, s.Conclusion)
+			sGlyphStyle := lipgloss.NewStyle().Foreground(StatusColor(s.Status, s.Conclusion))
+			sDur := ""
+			if s.DurationMs > 0 {
+				sDur = FormatDuration(s.DurationMs)
+			}
+			line := fmt.Sprintf("   %s %d. %s", sGlyphStyle.Render(sGlyph), s.Number, s.Name)
+			if sDur != "" {
+				line += dimStyle.Render("  "+sDur)
+			}
+			lines = append(lines, line)
+		}
+	}
+
+	contentHeight := a.height - 2
+	if contentHeight < 1 {
+		contentHeight = 1
+	}
+	content := strings.Join(lines, "\n")
+	contentStyle := lipgloss.NewStyle().Height(contentHeight).Width(a.width)
+
+	statusStr := a.statusBar.View()
+	return lipgloss.JoinVertical(lipgloss.Left, headerStr, contentStyle.Render(content), statusStr)
+}
+
+func (a *App) renderTrendScreen() string {
+	headerStr := a.header.View()
+	contentHeight := a.height - 2
+	if contentHeight < 1 {
+		contentHeight = 1
+	}
+	content := renderTrend(a.trendPoints, a.trendTitle, a.width, contentHeight)
+	contentStyle := lipgloss.NewStyle().Height(contentHeight).Width(a.width)
+	statusStr := a.statusBar.View()
+	return lipgloss.JoinVertical(lipgloss.Left, headerStr, contentStyle.Render(content), statusStr)
+}
+
+// loadJobs is a tea.Cmd that reads jobs for the selected run.
+func (a *App) loadJobs() tea.Msg {
+	if a.store == nil || a.selectedRun.GithubID == 0 {
+		return JobsLoadedMsg{}
+	}
+	jobs, _ := a.store.ListJobs(a.selectedRun.GithubID)
+	return JobsLoadedMsg{Jobs: jobs}
+}
+
+// loadSteps is a tea.Cmd that reads steps for the selected job.
+func (a *App) loadSteps() tea.Msg {
+	if a.store == nil || len(a.jobs) == 0 {
+		return StepsLoadedMsg{}
+	}
+	steps, _ := a.store.ListSteps(a.jobs[a.jobCursor].GithubID)
+	return StepsLoadedMsg{Steps: steps}
+}
+
 func clampOffset(cursor, offset, visible int) int {
 	if visible <= 0 {
 		return 0
@@ -337,6 +579,21 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n]
+}
+
+func (a *App) loadTrendData() tea.Msg {
+	if a.store == nil || a.selectedWfID == 0 {
+		return TrendDataMsg{}
+	}
+	var title string
+	for _, w := range a.workflows {
+		if w.GithubID == a.selectedWfID {
+			title = w.Name
+			break
+		}
+	}
+	points, _ := a.store.TrendData(a.selectedWfID, 30)
+	return TrendDataMsg{Points: points, Title: " " + title + " — Duration Trend"}
 }
 
 // loadWorkflows is a tea.Cmd that reads workflows from the store.

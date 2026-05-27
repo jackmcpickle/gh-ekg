@@ -16,3 +16,11 @@ type WorkflowsLoadedMsg struct {
 type RunsLoadedMsg struct {
 	Runs []store.Run
 }
+
+type JobsLoadedMsg struct {
+	Jobs []store.Job
+}
+
+type StepsLoadedMsg struct {
+	Steps []store.Step
+}
