@@ -1,0 +1,98 @@
+package tui
+
+import (
+	"fmt"
+	"image/color"
+	"time"
+
+	"charm.land/lipgloss/v2"
+)
+
+var (
+	ColorBackground = lipgloss.Color("#1b2838")
+	ColorBorder     = lipgloss.Color("#6b8fa3")
+	ColorSelected   = lipgloss.Color("#5ba4cf")
+	ColorSuccess    = lipgloss.Color("#7fb685")
+	ColorFailure    = lipgloss.Color("#e06c75")
+	ColorRunning    = lipgloss.Color("#f5a623")
+	ColorPrimary    = lipgloss.Color("#e8e1d5")
+	ColorSecondary  = lipgloss.Color("#8ba4b8")
+)
+
+func StatusGlyph(status, conclusion string) string {
+	if status == "completed" {
+		switch conclusion {
+		case "success":
+			return "✓"
+		case "failure":
+			return "✗"
+		case "cancelled":
+			return "⊘"
+		default:
+			return "?"
+		}
+	}
+	switch status {
+	case "in_progress":
+		return "⟳"
+	case "queued":
+		return "○"
+	default:
+		return "?"
+	}
+}
+
+func StatusColor(status, conclusion string) color.Color {
+	if status == "completed" {
+		switch conclusion {
+		case "success":
+			return ColorSuccess
+		case "failure":
+			return ColorFailure
+		case "cancelled":
+			return ColorSecondary
+		default:
+			return ColorSecondary
+		}
+	}
+	switch status {
+	case "in_progress":
+		return ColorRunning
+	case "queued":
+		return ColorSecondary
+	default:
+		return ColorSecondary
+	}
+}
+
+func FormatDuration(ms int64) string {
+	secs := ms / 1000
+	if secs < 1 {
+		return "0s"
+	}
+	if secs < 60 {
+		return fmt.Sprintf("%ds", secs)
+	}
+	mins := secs / 60
+	secs = secs % 60
+	if mins < 60 {
+		return fmt.Sprintf("%dm%02ds", mins, secs)
+	}
+	hours := mins / 60
+	mins = mins % 60
+	return fmt.Sprintf("%dh%02dm", hours, mins)
+}
+
+func FormatAge(t time.Time) string {
+	d := time.Since(t)
+	if d < time.Minute {
+		return "just now"
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	}
+	if d < 24*time.Hour {
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+}
