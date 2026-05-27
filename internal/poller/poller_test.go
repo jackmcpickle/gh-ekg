@@ -13,6 +13,8 @@ import (
 type mockClient struct {
 	workflows []github.Workflow
 	runs      []github.Run
+	jobs      []github.Job
+	rateInfo  *github.RateLimitInfo
 	err       error
 }
 
@@ -31,10 +33,13 @@ func (m *mockClient) ListRuns(owner, repo string, page int) ([]github.Run, error
 }
 
 func (m *mockClient) ListJobs(owner, repo string, runID int64) ([]github.Job, error) {
-	return nil, nil
+	return m.jobs, nil
 }
 
 func (m *mockClient) RateLimit() (*github.RateLimitInfo, error) {
+	if m.rateInfo != nil {
+		return m.rateInfo, nil
+	}
 	return &github.RateLimitInfo{Remaining: 5000}, nil
 }
 
@@ -56,8 +61,9 @@ func TestFetchOnce_Success(t *testing.T) {
 		runs:      []github.Run{{ID: 100, WorkflowID: 1, RunNumber: 1, Event: "push", Status: "completed", CreatedAt: now, UpdatedAt: now}},
 	}
 	s, repoID := newTestStoreForPoller(t)
+	boostCh := make(chan int64, 1)
 
-	p := New(client, s, "owner", "repo", repoID)
+	p := New(client, s, "owner", "repo", repoID, boostCh)
 	result := p.FetchOnce(context.Background())
 	if result.Error != nil {
 		t.Fatal(result.Error)
@@ -76,11 +82,61 @@ func TestFetchOnce_Success(t *testing.T) {
 func TestFetchOnce_ClientError(t *testing.T) {
 	client := &mockClient{err: fmt.Errorf("network error")}
 	s, repoID := newTestStoreForPoller(t)
+	boostCh := make(chan int64, 1)
 
-	p := New(client, s, "owner", "repo", repoID)
+	p := New(client, s, "owner", "repo", repoID, boostCh)
 	result := p.FetchOnce(context.Background())
 	if result.Error == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestFetchOnce_FetchesJobsForActiveRuns(t *testing.T) {
+	now := time.Now()
+	client := &mockClient{
+		workflows: []github.Workflow{{ID: 1, Name: "CI", State: "active"}},
+		runs:      []github.Run{{ID: 100, WorkflowID: 1, RunNumber: 1, Status: "in_progress", CreatedAt: now, UpdatedAt: now}},
+		jobs: []github.Job{{
+			ID: 200, RunID: 100, Name: "build", Status: "in_progress",
+			Steps: []github.Step{{Number: 1, Name: "Checkout", Status: "completed"}},
+		}},
+	}
+	s, repoID := newTestStoreForPoller(t)
+	boostCh := make(chan int64, 1)
+
+	p := New(client, s, "owner", "repo", repoID, boostCh)
+	result := p.FetchOnce(context.Background())
+	if result.Error != nil {
+		t.Fatal(result.Error)
+	}
+	if result.ActiveCount != 1 {
+		t.Fatalf("got ActiveCount=%d, want 1", result.ActiveCount)
+	}
+
+	jobs, _ := s.ListJobs(100)
+	if len(jobs) != 1 {
+		t.Fatalf("got %d jobs, want 1", len(jobs))
+	}
+	steps, _ := s.ListSteps(200)
+	if len(steps) != 1 {
+		t.Fatalf("got %d steps, want 1", len(steps))
+	}
+}
+
+func TestFetchOnce_RateRemaining(t *testing.T) {
+	now := time.Now()
+	client := &mockClient{
+		workflows: []github.Workflow{{ID: 1, Name: "CI", State: "active"}},
+		runs:      []github.Run{{ID: 100, WorkflowID: 1, RunNumber: 1, Status: "completed", CreatedAt: now, UpdatedAt: now}},
+		rateInfo:  &github.RateLimitInfo{Remaining: 42},
+	}
+	s, repoID := newTestStoreForPoller(t)
+	boostCh := make(chan int64, 1)
+
+	p := New(client, s, "owner", "repo", repoID, boostCh)
+	result := p.FetchOnce(context.Background())
+	if result.RateRemaining != 42 {
+		t.Fatalf("got RateRemaining=%d, want 42", result.RateRemaining)
 	}
 }
 
@@ -91,8 +147,9 @@ func TestRun_ManualRefresh(t *testing.T) {
 		runs:      []github.Run{{ID: 100, WorkflowID: 1, RunNumber: 1, CreatedAt: now, UpdatedAt: now}},
 	}
 	s, repoID := newTestStoreForPoller(t)
+	boostCh := make(chan int64, 1)
 
-	p := New(client, s, "owner", "repo", repoID)
+	p := New(client, s, "owner", "repo", repoID, boostCh)
 	ctx, cancel := context.WithCancel(context.Background())
 	refreshCh := make(chan struct{}, 1)
 	resultCh := make(chan PollResult, 1)
@@ -106,4 +163,63 @@ func TestRun_ManualRefresh(t *testing.T) {
 	}
 
 	cancel()
+}
+
+func TestRun_BoostFetchesJobs(t *testing.T) {
+	now := time.Now()
+	client := &mockClient{
+		workflows: []github.Workflow{{ID: 1, Name: "CI", State: "active"}},
+		runs:      []github.Run{{ID: 100, WorkflowID: 1, RunNumber: 1, Status: "in_progress", CreatedAt: now, UpdatedAt: now}},
+		jobs: []github.Job{{
+			ID: 200, RunID: 100, Name: "build", Status: "in_progress",
+			Steps: []github.Step{{Number: 1, Name: "Checkout", Status: "completed"}},
+		}},
+	}
+	s, repoID := newTestStoreForPoller(t)
+
+	s.UpsertWorkflow(store.Workflow{GithubID: 1, RepoID: repoID, Name: "CI"})
+	s.UpsertRun(store.Run{GithubID: 100, WorkflowID: 1, RepoID: repoID, RunNumber: 1, Status: "in_progress"})
+
+	boostCh := make(chan int64, 1)
+	p := New(client, s, "owner", "repo", repoID, boostCh)
+	ctx, cancel := context.WithCancel(context.Background())
+	refreshCh := make(chan struct{})
+	resultCh := make(chan PollResult, 1)
+
+	go p.Run(ctx, refreshCh, resultCh)
+
+	boostCh <- int64(100)
+	result := <-resultCh
+	if result.Error != nil {
+		t.Fatal(result.Error)
+	}
+
+	jobs, _ := s.ListJobs(100)
+	if len(jobs) != 1 {
+		t.Fatalf("got %d jobs, want 1", len(jobs))
+	}
+
+	cancel()
+}
+
+func TestAdjustCadence(t *testing.T) {
+	boostCh := make(chan int64, 1)
+	p := &Poller{boostCh: boostCh}
+	ticker := time.NewTicker(CadenceIdle)
+	defer ticker.Stop()
+
+	got := p.adjustCadence(ticker, CadenceIdle, PollResult{ActiveCount: 2, RateRemaining: 5000})
+	if got != CadenceActive {
+		t.Fatalf("got %v, want CadenceActive", got)
+	}
+
+	got = p.adjustCadence(ticker, CadenceActive, PollResult{ActiveCount: 0, RateRemaining: 5})
+	if got != CadenceRateLimited {
+		t.Fatalf("got %v, want CadenceRateLimited", got)
+	}
+
+	got = p.adjustCadence(ticker, CadenceRateLimited, PollResult{ActiveCount: 0, RateRemaining: 5000})
+	if got != CadenceIdle {
+		t.Fatalf("got %v, want CadenceIdle", got)
+	}
 }
