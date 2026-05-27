@@ -176,6 +176,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.statusBar.SetStatus(PollError, msg.Result.Error.Error())
 		} else {
 			a.statusBar.SetStatus(PollIdle, "")
+			a.statusBar.SetPollInfo(msg.Result.ActiveCount, msg.Result.RateRemaining)
 		}
 		cmds := []tea.Cmd{a.loadWorkflows}
 		if a.pollCh != nil {
