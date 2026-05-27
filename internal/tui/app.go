@@ -170,17 +170,34 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case WorkflowsLoadedMsg:
 		a.workflows = msg.Workflows
-		a.workflowCursor = 0
-		a.workflowOffset = 0
-		if len(a.workflows) > 0 {
+		if a.selectedWfID != 0 {
+			found := false
+			for i, w := range a.workflows {
+				if w.GithubID == a.selectedWfID {
+					a.workflowCursor = i
+					a.workflowOffset = clampOffset(a.workflowCursor, a.workflowOffset, a.contentHeight()-1)
+					found = true
+					break
+				}
+			}
+			if !found {
+				a.workflowCursor = 0
+				a.workflowOffset = 0
+				if len(a.workflows) > 0 {
+					a.selectedWfID = a.workflows[0].GithubID
+				}
+			}
+		} else if len(a.workflows) > 0 {
 			a.selectedWfID = a.workflows[0].GithubID
 		}
 		return a, a.loadRuns
 
 	case RunsLoadedMsg:
 		a.runs = msg.Runs
-		a.runCursor = 0
-		a.runOffset = 0
+		if a.runCursor >= len(a.runs) {
+			a.runCursor = 0
+			a.runOffset = 0
+		}
 		return a, nil
 
 	case JobsLoadedMsg:
@@ -265,6 +282,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.statusBar.SetPollInfo(msg.Result.ActiveCount, msg.Result.RateRemaining)
 		}
 		cmds := []tea.Cmd{a.loadWorkflows, a.loadDBSize}
+		if a.screen == ScreenRunDetail {
+			cmds = append(cmds, a.loadJobs)
+		}
 		if a.pollCh != nil {
 			cmds = append(cmds, waitForPoll(a.pollCh))
 		}

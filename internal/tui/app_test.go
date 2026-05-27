@@ -219,6 +219,41 @@ func TestRunsLoadedMsgUpdatesState(t *testing.T) {
 	}
 }
 
+func TestWorkflowsLoadedPreservesCursor(t *testing.T) {
+	wfs := []store.Workflow{
+		{GithubID: 10, Name: "Build"},
+		{GithubID: 20, Name: "Test"},
+	}
+	a := newTestApp(t, wfs, nil)
+	a.selectedWfID = 20
+	a.workflowCursor = 1
+
+	m, _ := a.Update(WorkflowsLoadedMsg{Workflows: wfs})
+	a = m.(*App)
+	if a.workflowCursor != 1 {
+		t.Fatalf("want cursor=1, got %d", a.workflowCursor)
+	}
+	if a.selectedWfID != 20 {
+		t.Fatalf("want selectedWfID=20, got %d", a.selectedWfID)
+	}
+}
+
+func TestRunsLoadedPreservesCursor(t *testing.T) {
+	a := newTestApp(t, nil, nil)
+	a.runCursor = 1
+
+	runs := []store.Run{
+		{GithubID: 1, Status: "completed"},
+		{GithubID: 2, Status: "completed"},
+		{GithubID: 3, Status: "completed"},
+	}
+	m, _ := a.Update(RunsLoadedMsg{Runs: runs})
+	a = m.(*App)
+	if a.runCursor != 1 {
+		t.Fatalf("want cursor=1 (preserved), got %d", a.runCursor)
+	}
+}
+
 func TestWindowSizeMsgUpdatesSize(t *testing.T) {
 	a := newTestApp(t, nil, nil)
 
