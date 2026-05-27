@@ -64,17 +64,18 @@ func run() error {
 
 	refreshCh := make(chan struct{}, 1)
 	resultCh := make(chan poller.PollResult, 1)
+	boostCh := make(chan int64, 1)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	p := poller.New(client, st, owner, repo, repoID)
+	p := poller.New(client, st, owner, repo, repoID, boostCh)
 	go p.Run(ctx, refreshCh, resultCh)
 
 	// Initial fetch so TUI has data on first render
 	refreshCh <- struct{}{}
 	<-resultCh
 
-	app := tui.NewApp(st, owner, repo, repoID, refreshCh, resultCh)
+	app := tui.NewApp(st, owner, repo, repoID, refreshCh, resultCh, boostCh)
 	_, err = tea.NewProgram(app).Run()
 	return err
 }

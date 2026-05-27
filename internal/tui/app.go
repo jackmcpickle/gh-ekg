@@ -28,6 +28,7 @@ type App struct {
 
 	refreshCh chan<- struct{}
 	pollCh    <-chan poller.PollResult
+	boostCh   chan<- int64
 
 	focusedPane    Pane
 	workflowCursor int
@@ -51,6 +52,7 @@ func NewApp(
 	repoID int64,
 	refreshCh chan<- struct{},
 	pollCh <-chan poller.PollResult,
+	boostCh chan<- int64,
 ) *App {
 	return &App{
 		store:     st,
@@ -59,6 +61,7 @@ func NewApp(
 		repoID:    repoID,
 		refreshCh: refreshCh,
 		pollCh:    pollCh,
+		boostCh:   boostCh,
 		header:    NewHeader(owner, repo, 80),
 		statusBar: NewStatusBar(owner, repo, 80),
 	}
