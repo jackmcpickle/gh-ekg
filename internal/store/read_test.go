@@ -1,6 +1,9 @@
 package store
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func seedRepo(t *testing.T, s *Store) int64 {
 	t.Helper()
@@ -25,6 +28,20 @@ func seedRun(t *testing.T, s *Store, repoID, wfID, ghID int64, num int, event, s
 		RunNumber: num, Event: event, Status: status, Conclusion: conclusion,
 		HeadBranch: "main", Actor: "jack", CreatedAt: createdAt,
 	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seedJob(t *testing.T, s *Store, ghID, runID int64, name string) {
+	t.Helper()
+	if err := s.UpsertJob(Job{GithubID: ghID, RunID: runID, Name: name, Status: "completed", Conclusion: "success"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seedStep(t *testing.T, s *Store, jobID int64, number int, name string, durationMs int64) {
+	t.Helper()
+	if err := s.UpsertStep(Step{JobID: jobID, Number: number, Name: name, Status: "completed", Conclusion: "success", DurationMs: durationMs}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -90,5 +107,153 @@ func TestListRuns_Empty(t *testing.T) {
 	}
 	if len(runs) != 0 {
 		t.Fatalf("got %d, want 0", len(runs))
+	}
+}
+
+func TestListJobs(t *testing.T) {
+	s := newTestStore(t)
+	repoID := seedRepo(t, s)
+	seedWorkflow(t, s, repoID, 100, "CI")
+	seedRun(t, s, repoID, 100, 1000, 1, "push", "completed", "success", "2024-01-01T00:00:00Z")
+	seedJob(t, s, 5000, 1000, "build")
+	seedJob(t, s, 5001, 1000, "test")
+
+	jobs, err := s.ListJobs(1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 2 {
+		t.Fatalf("got %d, want 2", len(jobs))
+	}
+	if jobs[0].GithubID != 5000 {
+		t.Errorf("first job github_id = %d, want 5000 (ordered by github_id)", jobs[0].GithubID)
+	}
+	if jobs[1].Name != "test" {
+		t.Errorf("second job name = %q, want test", jobs[1].Name)
+	}
+}
+
+func TestListSteps(t *testing.T) {
+	s := newTestStore(t)
+	repoID := seedRepo(t, s)
+	seedWorkflow(t, s, repoID, 100, "CI")
+	seedRun(t, s, repoID, 100, 1000, 1, "push", "completed", "success", "2024-01-01T00:00:00Z")
+	seedJob(t, s, 5000, 1000, "build")
+	seedStep(t, s, 5000, 3, "lint", 3000)
+	seedStep(t, s, 5000, 1, "checkout", 1000)
+	seedStep(t, s, 5000, 2, "build", 2000)
+
+	steps, err := s.ListSteps(5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 3 {
+		t.Fatalf("got %d, want 3", len(steps))
+	}
+	if steps[0].Number != 1 {
+		t.Errorf("first step number = %d, want 1 (ordered by number)", steps[0].Number)
+	}
+	if steps[0].Name != "checkout" {
+		t.Errorf("first step name = %q, want checkout", steps[0].Name)
+	}
+	if steps[2].Number != 3 {
+		t.Errorf("last step number = %d, want 3", steps[2].Number)
+	}
+}
+
+func TestActiveRunCount(t *testing.T) {
+	s := newTestStore(t)
+	repoID := seedRepo(t, s)
+	seedWorkflow(t, s, repoID, 100, "CI")
+	seedRun(t, s, repoID, 100, 1000, 1, "push", "queued", "", "2024-01-01T00:00:00Z")
+	seedRun(t, s, repoID, 100, 1001, 2, "push", "in_progress", "", "2024-01-02T00:00:00Z")
+	seedRun(t, s, repoID, 100, 1002, 3, "push", "completed", "success", "2024-01-03T00:00:00Z")
+	seedRun(t, s, repoID, 100, 1003, 4, "push", "completed", "failure", "2024-01-04T00:00:00Z")
+
+	count, err := s.ActiveRunCount(repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 {
+		t.Errorf("active count = %d, want 2", count)
+	}
+}
+
+func TestTrendData(t *testing.T) {
+	s := newTestStore(t)
+	repoID := seedRepo(t, s)
+	seedWorkflow(t, s, repoID, 100, "CI")
+	for i := 1; i <= 5; i++ {
+		s.UpsertRun(Run{
+			GithubID: int64(1000 + i), WorkflowID: 100, RepoID: repoID,
+			RunNumber: i, Status: "completed", Conclusion: "success",
+			DurationMs: int64(i * 10000),
+			CreatedAt:  fmt.Sprintf("2024-01-%02dT00:00:00Z", i),
+		})
+	}
+
+	points, err := s.TrendData(100, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(points) != 3 {
+		t.Fatalf("got %d points, want 3", len(points))
+	}
+	// Most recent first (DESC)
+	if points[0].RunNumber != 5 {
+		t.Errorf("first point run_number = %d, want 5", points[0].RunNumber)
+	}
+	if points[0].DurationMs != 50000 {
+		t.Errorf("first point duration = %d, want 50000", points[0].DurationMs)
+	}
+	if points[2].RunNumber != 3 {
+		t.Errorf("last point run_number = %d, want 3", points[2].RunNumber)
+	}
+}
+
+func TestStepTrendData(t *testing.T) {
+	s := newTestStore(t)
+	repoID := seedRepo(t, s)
+	seedWorkflow(t, s, repoID, 100, "CI")
+
+	// Create 3 runs, each with a job and a "checkout" step
+	for i := 1; i <= 3; i++ {
+		runGHID := int64(1000 + i)
+		jobGHID := int64(5000 + i)
+		s.UpsertRun(Run{
+			GithubID: runGHID, WorkflowID: 100, RepoID: repoID,
+			RunNumber: i, Status: "completed", Conclusion: "success",
+			CreatedAt: fmt.Sprintf("2024-01-%02dT00:00:00Z", i),
+		})
+		s.UpsertJob(Job{GithubID: jobGHID, RunID: runGHID, Name: "build", Status: "completed", Conclusion: "success"})
+		s.UpsertStep(Step{JobID: jobGHID, Number: 1, Name: "checkout", Status: "completed", Conclusion: "success", DurationMs: int64(i * 1000)})
+		s.UpsertStep(Step{JobID: jobGHID, Number: 2, Name: "build", Status: "completed", Conclusion: "success", DurationMs: int64(i * 5000)})
+	}
+
+	points, err := s.StepTrendData(100, "checkout", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(points) != 3 {
+		t.Fatalf("got %d points, want 3", len(points))
+	}
+	// Most recent first
+	if points[0].RunNumber != 3 {
+		t.Errorf("first point run_number = %d, want 3", points[0].RunNumber)
+	}
+	if points[0].DurationMs != 3000 {
+		t.Errorf("first point duration = %d, want 3000", points[0].DurationMs)
+	}
+
+	// Verify filtering by step name
+	buildPoints, err := s.StepTrendData(100, "build", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(buildPoints) != 3 {
+		t.Fatalf("build points = %d, want 3", len(buildPoints))
+	}
+	if buildPoints[0].DurationMs != 15000 {
+		t.Errorf("build first duration = %d, want 15000", buildPoints[0].DurationMs)
 	}
 }

@@ -24,3 +24,32 @@ type Run struct {
 	UpdatedAt  string
 	DurationMs int64
 }
+
+type Job struct {
+	GithubID    int64
+	RunID       int64
+	Name        string
+	Status      string
+	Conclusion  string
+	StartedAt   string
+	CompletedAt string
+	DurationMs  int64
+}
+
+type Step struct {
+	ID          int64
+	JobID       int64
+	Number      int
+	Name        string
+	Status      string
+	Conclusion  string
+	StartedAt   string
+	CompletedAt string
+	DurationMs  int64
+}
+
+type TrendPoint struct {
+	RunNumber  int
+	DurationMs int64
+	Conclusion string
+}

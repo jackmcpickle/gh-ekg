@@ -66,3 +66,140 @@ func (s *Store) ListRuns(workflowID int64) ([]Run, error) {
 	}
 	return out, nil
 }
+
+// ListJobs returns all jobs for the given run, ordered by github_id.
+func (s *Store) ListJobs(runID int64) ([]Job, error) {
+	rows, err := s.reader.Query(
+		`SELECT github_id, run_id, COALESCE(name,''), COALESCE(status,''),
+		        COALESCE(conclusion,''), COALESCE(started_at,''), COALESCE(completed_at,''),
+		        COALESCE(duration_ms,0)
+		 FROM job WHERE run_id = ? ORDER BY github_id`,
+		runID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list jobs: %w", err)
+	}
+	defer rows.Close()
+
+	var out []Job
+	for rows.Next() {
+		var j Job
+		if err := rows.Scan(&j.GithubID, &j.RunID, &j.Name, &j.Status, &j.Conclusion, &j.StartedAt, &j.CompletedAt, &j.DurationMs); err != nil {
+			return nil, fmt.Errorf("scan job: %w", err)
+		}
+		out = append(out, j)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows err: %w", err)
+	}
+	if out == nil {
+		out = []Job{}
+	}
+	return out, nil
+}
+
+// ListSteps returns all steps for the given job, ordered by number.
+func (s *Store) ListSteps(jobID int64) ([]Step, error) {
+	rows, err := s.reader.Query(
+		`SELECT id, job_id, COALESCE(number,0), COALESCE(name,''), COALESCE(status,''),
+		        COALESCE(conclusion,''), COALESCE(started_at,''), COALESCE(completed_at,''),
+		        COALESCE(duration_ms,0)
+		 FROM step WHERE job_id = ? ORDER BY number`,
+		jobID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list steps: %w", err)
+	}
+	defer rows.Close()
+
+	var out []Step
+	for rows.Next() {
+		var st Step
+		if err := rows.Scan(&st.ID, &st.JobID, &st.Number, &st.Name, &st.Status, &st.Conclusion, &st.StartedAt, &st.CompletedAt, &st.DurationMs); err != nil {
+			return nil, fmt.Errorf("scan step: %w", err)
+		}
+		out = append(out, st)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows err: %w", err)
+	}
+	if out == nil {
+		out = []Step{}
+	}
+	return out, nil
+}
+
+// ActiveRunCount returns the number of queued or in-progress runs for a repo.
+func (s *Store) ActiveRunCount(repoID int64) (int, error) {
+	var count int
+	err := s.reader.QueryRow(
+		`SELECT COUNT(*) FROM run WHERE repo_id = ? AND status IN ('queued', 'in_progress')`,
+		repoID,
+	).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("active run count: %w", err)
+	}
+	return count, nil
+}
+
+// TrendData returns the most recent limit runs for a workflow as trend points.
+func (s *Store) TrendData(workflowID int64, limit int) ([]TrendPoint, error) {
+	rows, err := s.reader.Query(
+		`SELECT run_number, COALESCE(duration_ms,0), COALESCE(conclusion,'')
+		 FROM run WHERE workflow_id = ? ORDER BY created_at DESC LIMIT ?`,
+		workflowID, limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("trend data: %w", err)
+	}
+	defer rows.Close()
+
+	var out []TrendPoint
+	for rows.Next() {
+		var p TrendPoint
+		if err := rows.Scan(&p.RunNumber, &p.DurationMs, &p.Conclusion); err != nil {
+			return nil, fmt.Errorf("scan trend: %w", err)
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows err: %w", err)
+	}
+	if out == nil {
+		out = []TrendPoint{}
+	}
+	return out, nil
+}
+
+// StepTrendData returns trend points for a specific step name across recent runs.
+func (s *Store) StepTrendData(workflowID int64, stepName string, limit int) ([]TrendPoint, error) {
+	rows, err := s.reader.Query(
+		`SELECT run.run_number, COALESCE(step.duration_ms,0), COALESCE(step.conclusion,'')
+		 FROM step
+		 JOIN job ON job.github_id = step.job_id
+		 JOIN run ON run.github_id = job.run_id
+		 WHERE run.workflow_id = ? AND step.name = ?
+		 ORDER BY run.created_at DESC LIMIT ?`,
+		workflowID, stepName, limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("step trend data: %w", err)
+	}
+	defer rows.Close()
+
+	var out []TrendPoint
+	for rows.Next() {
+		var p TrendPoint
+		if err := rows.Scan(&p.RunNumber, &p.DurationMs, &p.Conclusion); err != nil {
+			return nil, fmt.Errorf("scan step trend: %w", err)
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows err: %w", err)
+	}
+	if out == nil {
+		out = []TrendPoint{}
+	}
+	return out, nil
+}

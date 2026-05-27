@@ -29,6 +29,41 @@ func (s *Store) UpsertWorkflow(w Workflow) error {
 	return err
 }
 
+// UpsertJob inserts or updates a job row.
+func (s *Store) UpsertJob(j Job) error {
+	_, err := s.writer.Exec(
+		`INSERT INTO job (github_id, run_id, name, status, conclusion, started_at, completed_at, duration_ms)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(github_id) DO UPDATE SET
+		   run_id       = excluded.run_id,
+		   name         = excluded.name,
+		   status       = excluded.status,
+		   conclusion   = excluded.conclusion,
+		   started_at   = excluded.started_at,
+		   completed_at = excluded.completed_at,
+		   duration_ms  = excluded.duration_ms`,
+		j.GithubID, j.RunID, j.Name, j.Status, j.Conclusion, j.StartedAt, j.CompletedAt, j.DurationMs,
+	)
+	return err
+}
+
+// UpsertStep inserts or updates a step row.
+func (s *Store) UpsertStep(st Step) error {
+	_, err := s.writer.Exec(
+		`INSERT INTO step (job_id, number, name, status, conclusion, started_at, completed_at, duration_ms)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(job_id, number) DO UPDATE SET
+		   name         = excluded.name,
+		   status       = excluded.status,
+		   conclusion   = excluded.conclusion,
+		   started_at   = excluded.started_at,
+		   completed_at = excluded.completed_at,
+		   duration_ms  = excluded.duration_ms`,
+		st.JobID, st.Number, st.Name, st.Status, st.Conclusion, st.StartedAt, st.CompletedAt, st.DurationMs,
+	)
+	return err
+}
+
 // UpsertRun inserts or updates a run row.
 func (s *Store) UpsertRun(r Run) error {
 	_, err := s.writer.Exec(
