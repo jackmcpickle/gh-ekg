@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	ghAPI "github.com/cli/go-gh/v2/pkg/api"
 )
@@ -12,6 +13,8 @@ import (
 type Client interface {
 	ListWorkflows(owner, repo string) ([]Workflow, error)
 	ListRuns(owner, repo string, page int) ([]Run, error)
+	ListJobs(owner, repo string, runID int64) ([]Job, error)
+	RateLimit() (*RateLimitInfo, error)
 }
 
 // HTTPClient is a thin REST client used in tests with httptest.
@@ -54,6 +57,26 @@ func (c *HTTPClient) ListRuns(owner, repo string, page int) ([]Run, error) {
 	return result.WorkflowRuns, nil
 }
 
+func (c *HTTPClient) ListJobs(owner, repo string, runID int64) ([]Job, error) {
+	var result JobsResponse
+	path := fmt.Sprintf("/repos/%s/%s/actions/runs/%d/jobs", owner, repo, runID)
+	if err := c.get(path, &result); err != nil {
+		return nil, err
+	}
+	return result.Jobs, nil
+}
+
+func (c *HTTPClient) RateLimit() (*RateLimitInfo, error) {
+	var result rateLimitResponse
+	if err := c.get("/rate_limit", &result); err != nil {
+		return nil, err
+	}
+	return &RateLimitInfo{
+		Remaining: result.Resources.Core.Remaining,
+		ResetAt:   time.Unix(result.Resources.Core.Reset, 0),
+	}, nil
+}
+
 // GHClient wraps go-gh v2 for production use; handles auth automatically.
 type GHClient struct {
 	rest *ghAPI.RESTClient
@@ -84,4 +107,24 @@ func (c *GHClient) ListRuns(owner, repo string, page int) ([]Run, error) {
 		return nil, err
 	}
 	return result.WorkflowRuns, nil
+}
+
+func (c *GHClient) ListJobs(owner, repo string, runID int64) ([]Job, error) {
+	var result JobsResponse
+	path := fmt.Sprintf("repos/%s/%s/actions/runs/%d/jobs", owner, repo, runID)
+	if err := c.rest.Get(path, &result); err != nil {
+		return nil, err
+	}
+	return result.Jobs, nil
+}
+
+func (c *GHClient) RateLimit() (*RateLimitInfo, error) {
+	var result rateLimitResponse
+	if err := c.rest.Get("rate_limit", &result); err != nil {
+		return nil, err
+	}
+	return &RateLimitInfo{
+		Remaining: result.Resources.Core.Remaining,
+		ResetAt:   time.Unix(result.Resources.Core.Reset, 0),
+	}, nil
 }
