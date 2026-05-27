@@ -31,7 +31,9 @@ type App struct {
 
 	focusedPane    Pane
 	workflowCursor int
+	workflowOffset int
 	runCursor      int
+	runOffset      int
 	workflows      []store.Workflow
 	runs           []store.Run
 	selectedWfID   int64
@@ -106,10 +108,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "j", "down":
 				if len(a.workflows) > 0 && a.workflowCursor < len(a.workflows)-1 {
 					a.workflowCursor++
+					a.workflowOffset = clampOffset(a.workflowCursor, a.workflowOffset, a.contentHeight()-1)
 				}
 			case "k", "up":
 				if a.workflowCursor > 0 {
 					a.workflowCursor--
+					a.workflowOffset = clampOffset(a.workflowCursor, a.workflowOffset, a.contentHeight()-1)
 				}
 			case "enter":
 				a.focusedPane = PaneRuns
@@ -124,10 +128,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "j", "down":
 				if len(a.runs) > 0 && a.runCursor < len(a.runs)-1 {
 					a.runCursor++
+					a.runOffset = clampOffset(a.runCursor, a.runOffset, a.contentHeight()-1)
 				}
 			case "k", "up":
 				if a.runCursor > 0 {
 					a.runCursor--
+					a.runOffset = clampOffset(a.runCursor, a.runOffset, a.contentHeight()-1)
 				}
 			case "esc":
 				a.focusedPane = PaneWorkflows
@@ -138,6 +144,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case WorkflowsLoadedMsg:
 		a.workflows = msg.Workflows
 		a.workflowCursor = 0
+		a.workflowOffset = 0
 		if len(a.workflows) > 0 {
 			a.selectedWfID = a.workflows[0].GithubID
 		}
@@ -146,6 +153,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case RunsLoadedMsg:
 		a.runs = msg.Runs
 		a.runCursor = 0
+		a.runOffset = 0
 		return a, nil
 
 	case PollCompleteMsg:
@@ -207,6 +215,14 @@ func (a *App) render() string {
 	return lipgloss.JoinVertical(lipgloss.Left, headerStr, content, statusStr)
 }
 
+func (a *App) contentHeight() int {
+	h := a.height - 2
+	if h < 1 {
+		h = 1
+	}
+	return h
+}
+
 func (a *App) renderWorkflows(width int) string {
 	title := lipgloss.NewStyle().
 		Foreground(ColorPrimary).
@@ -217,8 +233,15 @@ func (a *App) renderWorkflows(width int) string {
 		return title + "\n" + lipgloss.NewStyle().Foreground(ColorSecondary).Render(" (no workflows)")
 	}
 
+	visible := a.contentHeight() - 1
+	end := a.workflowOffset + visible
+	if end > len(a.workflows) {
+		end = len(a.workflows)
+	}
+
 	lines := []string{title}
-	for i, wf := range a.workflows {
+	for i := a.workflowOffset; i < end; i++ {
+		wf := a.workflows[i]
 		cursor := "  "
 		style := lipgloss.NewStyle().Foreground(ColorSecondary)
 		if i == a.workflowCursor {
@@ -249,8 +272,15 @@ func (a *App) renderRuns(width int) string {
 		return title + "\n" + lipgloss.NewStyle().Foreground(ColorSecondary).Render(" (no runs)")
 	}
 
+	visible := a.contentHeight() - 1
+	end := a.runOffset + visible
+	if end > len(a.runs) {
+		end = len(a.runs)
+	}
+
 	lines := []string{title}
-	for i, r := range a.runs {
+	for i := a.runOffset; i < end; i++ {
+		r := a.runs[i]
 		cursor := "  "
 		baseStyle := lipgloss.NewStyle()
 		if i == a.runCursor && a.focusedPane == PaneRuns {
@@ -284,6 +314,19 @@ func (a *App) renderRuns(width int) string {
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func clampOffset(cursor, offset, visible int) int {
+	if visible <= 0 {
+		return 0
+	}
+	if cursor < offset {
+		return cursor
+	}
+	if cursor >= offset+visible {
+		return cursor - visible + 1
+	}
+	return offset
 }
 
 func truncate(s string, n int) string {
