@@ -3,13 +3,14 @@ module github.com/jackmcpickle/gh-ekg
 go 1.26.2
 
 require (
+	charm.land/bubbletea/v2 v2.0.6
+	charm.land/lipgloss/v2 v2.0.3
 	github.com/cli/go-gh/v2 v2.13.0
+	github.com/guptarohit/asciigraph v0.9.0
 	modernc.org/sqlite v1.50.1
 )
 
 require (
-	charm.land/bubbletea/v2 v2.0.6 // indirect
-	charm.land/lipgloss/v2 v2.0.3 // indirect
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
 	github.com/charmbracelet/ultraviolet v0.0.0-20260416155717-489999b90468 // indirect
