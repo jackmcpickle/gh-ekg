@@ -211,6 +211,104 @@ func TestTrendData(t *testing.T) {
 	}
 }
 
+func TestGetRunLog_NotCached(t *testing.T) {
+	s := newTestStore(t)
+	payload, found, err := s.GetRunLog(9999)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found {
+		t.Error("expected found=false")
+	}
+	if payload != nil {
+		t.Errorf("payload = %v, want nil", payload)
+	}
+}
+
+func TestGetRunLog_AfterCache(t *testing.T) {
+	s := newTestStore(t)
+	repoID := seedRepo(t, s)
+	seedWorkflow(t, s, repoID, 100, "CI")
+	seedRun(t, s, repoID, 100, 1000, 1, "push", "completed", "success", "2024-01-01T00:00:00Z")
+
+	want := []byte(`{"log":"data"}`)
+	if err := s.CacheRunLog(1000, want); err != nil {
+		t.Fatal(err)
+	}
+
+	got, found, err := s.GetRunLog(1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found {
+		t.Fatal("expected found=true")
+	}
+	if string(got) != string(want) {
+		t.Errorf("payload = %q, want %q", got, want)
+	}
+}
+
+func TestListRunsFiltered_All(t *testing.T) {
+	s := newTestStore(t)
+	repoID := seedRepo(t, s)
+	seedWorkflow(t, s, repoID, 100, "CI")
+	seedRun(t, s, repoID, 100, 1000, 1, "push", "completed", "success", "2024-01-01T00:00:00Z")
+	seedRun(t, s, repoID, 100, 1001, 2, "pull_request", "completed", "success", "2024-01-02T00:00:00Z")
+
+	runs, err := s.ListRunsFiltered(100, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 {
+		t.Fatalf("got %d, want 2", len(runs))
+	}
+}
+
+func TestListRunsFiltered_Push(t *testing.T) {
+	s := newTestStore(t)
+	repoID := seedRepo(t, s)
+	seedWorkflow(t, s, repoID, 100, "CI")
+	seedRun(t, s, repoID, 100, 1000, 1, "push", "completed", "success", "2024-01-01T00:00:00Z")
+	seedRun(t, s, repoID, 100, 1001, 2, "pull_request", "completed", "success", "2024-01-02T00:00:00Z")
+
+	runs, err := s.ListRunsFiltered(100, "push")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 {
+		t.Fatalf("got %d, want 1", len(runs))
+	}
+	if runs[0].Event != "push" {
+		t.Errorf("event = %q, want push", runs[0].Event)
+	}
+}
+
+func TestListRunsFiltered_NoMatch(t *testing.T) {
+	s := newTestStore(t)
+	repoID := seedRepo(t, s)
+	seedWorkflow(t, s, repoID, 100, "CI")
+	seedRun(t, s, repoID, 100, 1000, 1, "push", "completed", "success", "2024-01-01T00:00:00Z")
+
+	runs, err := s.ListRunsFiltered(100, "schedule")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 0 {
+		t.Fatalf("got %d, want 0", len(runs))
+	}
+}
+
+func TestDBSize(t *testing.T) {
+	s := newTestStore(t)
+	size, err := s.DBSize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size < 0 {
+		t.Errorf("size = %d, want >= 0", size)
+	}
+}
+
 func TestStepTrendData(t *testing.T) {
 	s := newTestStore(t)
 	repoID := seedRepo(t, s)

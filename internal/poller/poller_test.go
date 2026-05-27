@@ -43,6 +43,22 @@ func (m *mockClient) RateLimit() (*github.RateLimitInfo, error) {
 	return &github.RateLimitInfo{Remaining: 5000}, nil
 }
 
+func (m *mockClient) DownloadRunLog(owner, repo string, runID int64) ([]byte, error) {
+	return nil, nil
+}
+func (m *mockClient) RerunRun(owner, repo string, runID int64, failedOnly bool) error {
+	return m.err
+}
+func (m *mockClient) CancelRun(owner, repo string, runID int64) error {
+	return m.err
+}
+func (m *mockClient) DispatchWorkflow(owner, repo string, workflowID int64, ref string, inputs map[string]string) error {
+	return m.err
+}
+func (m *mockClient) GetWorkflowFile(owner, repo, path string) ([]byte, error) {
+	return nil, nil
+}
+
 func newTestStoreForPoller(t *testing.T) (*store.Store, int64) {
 	t.Helper()
 	s, err := store.New(t.TempDir() + "/test.db")

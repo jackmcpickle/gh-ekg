@@ -1,6 +1,9 @@
 package store
 
-import "fmt"
+import (
+	"database/sql"
+	"fmt"
+)
 
 // ListWorkflows returns all workflows for the given repo, ordered by name.
 func (s *Store) ListWorkflows(repoID int64) ([]Workflow, error) {
@@ -27,6 +30,45 @@ func (s *Store) ListWorkflows(repoID int64) ([]Workflow, error) {
 	}
 	if out == nil {
 		out = []Workflow{}
+	}
+	return out, nil
+}
+
+// ListRunsFiltered returns runs optionally filtered by event type. Empty event returns all.
+func (s *Store) ListRunsFiltered(workflowID int64, event string) ([]Run, error) {
+	if event == "" {
+		return s.ListRuns(workflowID)
+	}
+	rows, err := s.reader.Query(
+		`SELECT github_id, workflow_id, repo_id, run_number, COALESCE(event,''), COALESCE(status,''),
+		        COALESCE(conclusion,''), COALESCE(head_branch,''), COALESCE(head_sha,''), COALESCE(actor,''),
+		        COALESCE(created_at,''), COALESCE(started_at,''), COALESCE(updated_at,''),
+		        COALESCE(duration_ms,0)
+		 FROM run WHERE workflow_id = ? AND event = ? ORDER BY created_at DESC LIMIT 50`,
+		workflowID, event,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list runs filtered: %w", err)
+	}
+	defer rows.Close()
+
+	var out []Run
+	for rows.Next() {
+		var r Run
+		if err := rows.Scan(
+			&r.GithubID, &r.WorkflowID, &r.RepoID, &r.RunNumber,
+			&r.Event, &r.Status, &r.Conclusion, &r.HeadBranch, &r.HeadSHA, &r.Actor,
+			&r.CreatedAt, &r.StartedAt, &r.UpdatedAt, &r.DurationMs,
+		); err != nil {
+			return nil, fmt.Errorf("scan run: %w", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows err: %w", err)
+	}
+	if out == nil {
+		out = []Run{}
 	}
 	return out, nil
 }
@@ -169,6 +211,31 @@ func (s *Store) TrendData(workflowID int64, limit int) ([]TrendPoint, error) {
 		out = []TrendPoint{}
 	}
 	return out, nil
+}
+
+// GetRunLog returns the cached log payload for a run.
+func (s *Store) GetRunLog(runID int64) ([]byte, bool, error) {
+	var payload []byte
+	err := s.reader.QueryRow(`SELECT payload FROM run_log WHERE run_id = ?`, runID).Scan(&payload)
+	if err == sql.ErrNoRows {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("get run log: %w", err)
+	}
+	return payload, true, nil
+}
+
+// DBSize returns the database file size in bytes using page_count * page_size.
+func (s *Store) DBSize() (int64, error) {
+	var pageCount, pageSize int64
+	if err := s.reader.QueryRow("PRAGMA page_count").Scan(&pageCount); err != nil {
+		return 0, fmt.Errorf("page_count: %w", err)
+	}
+	if err := s.reader.QueryRow("PRAGMA page_size").Scan(&pageSize); err != nil {
+		return 0, fmt.Errorf("page_size: %w", err)
+	}
+	return pageCount * pageSize, nil
 }
 
 // StepTrendData returns trend points for a specific step name across recent runs.

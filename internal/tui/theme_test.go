@@ -46,6 +46,28 @@ func TestFormatDuration(t *testing.T) {
 	}
 }
 
+func TestFormatBytes(t *testing.T) {
+	tests := []struct {
+		n    int64
+		want string
+	}{
+		{0, "0 B"},
+		{512, "512 B"},
+		{1024, "1.0 KB"},
+		{1536, "1.5 KB"},
+		{1048576, "1.0 MB"},
+		{2621440, "2.5 MB"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			got := FormatBytes(tt.n)
+			if got != tt.want {
+				t.Errorf("got %q", got)
+			}
+		})
+	}
+}
+
 func TestFormatAge(t *testing.T) {
 	now := time.Now()
 	tests := []struct {

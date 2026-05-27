@@ -1,9 +1,14 @@
 package github
 
 import (
+	"archive/zip"
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -145,5 +150,160 @@ func TestRateLimit(t *testing.T) {
 	expected := time.Unix(resetUnix, 0)
 	if !info.ResetAt.Equal(expected) {
 		t.Errorf("resetAt = %v, want %v", info.ResetAt, expected)
+	}
+}
+
+func makeTestZip(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	f, _ := w.Create("build/1_Checkout.txt")
+	f.Write([]byte("checkout log"))
+	w.Close()
+	return buf.Bytes()
+}
+
+func TestDownloadRunLog(t *testing.T) {
+	zipData := makeTestZip(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/repo/actions/runs/42/logs" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		w.Write(zipData)
+	}))
+	defer srv.Close()
+
+	c := NewHTTPClient(srv.Client(), srv.URL)
+	data, err := c.DownloadRunLog("owner", "repo", 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, zipData) {
+		t.Fatalf("got %d bytes, want %d", len(data), len(zipData))
+	}
+}
+
+func TestDownloadRunLog_Error(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	c := NewHTTPClient(srv.Client(), srv.URL)
+	_, err := c.DownloadRunLog("owner", "repo", 42)
+	if err == nil {
+		t.Fatal("expected error on 404")
+	}
+}
+
+func TestRerunRun(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		if r.URL.Path != "/repos/owner/repo/actions/runs/42/rerun" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+
+	c := NewHTTPClient(srv.Client(), srv.URL)
+	if err := c.RerunRun("owner", "repo", 42, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRerunRun_FailedOnly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/repo/actions/runs/42/rerun-failed-jobs" {
+			t.Errorf("unexpected path: %s, want rerun-failed-jobs", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+
+	c := NewHTTPClient(srv.Client(), srv.URL)
+	if err := c.RerunRun("owner", "repo", 42, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRerunRun_Forbidden(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+
+	c := NewHTTPClient(srv.Client(), srv.URL)
+	err := c.RerunRun("owner", "repo", 42, false)
+	if err == nil {
+		t.Fatal("expected error on 403")
+	}
+}
+
+func TestCancelRun(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		if r.URL.Path != "/repos/owner/repo/actions/runs/42/cancel" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+
+	c := NewHTTPClient(srv.Client(), srv.URL)
+	if err := c.CancelRun("owner", "repo", 42); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDispatchWorkflow(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			t.Errorf("method = %s, want POST", r.Method)
+		}
+		if r.URL.Path != "/repos/owner/repo/actions/workflows/10/dispatches" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"ref":"main"`) {
+			t.Errorf("body missing ref: %s", body)
+		}
+		if !strings.Contains(string(body), `"env":"prod"`) {
+			t.Errorf("body missing inputs: %s", body)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	c := NewHTTPClient(srv.Client(), srv.URL)
+	inputs := map[string]string{"env": "prod"}
+	if err := c.DispatchWorkflow("owner", "repo", 10, "main", inputs); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGetWorkflowFile(t *testing.T) {
+	yamlContent := "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest"
+	encoded := base64.StdEncoding.EncodeToString([]byte(yamlContent))
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/repo/contents/.github/workflows/ci.yml" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		json.NewEncoder(w).Encode(ContentResponse{Content: encoded, Encoding: "base64"})
+	}))
+	defer srv.Close()
+
+	c := NewHTTPClient(srv.Client(), srv.URL)
+	data, err := c.GetWorkflowFile("owner", "repo", ".github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != yamlContent {
+		t.Errorf("got %q, want %q", data, yamlContent)
 	}
 }

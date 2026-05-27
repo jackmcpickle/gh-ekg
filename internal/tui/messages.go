@@ -24,3 +24,27 @@ type JobsLoadedMsg struct {
 type StepsLoadedMsg struct {
 	Steps []store.Step
 }
+
+type LogLoadedMsg struct {
+	Content string
+	Error   error
+}
+
+type ActuationResultMsg struct {
+	Action string
+	Error  error
+}
+
+type DispatchFormMsg struct {
+	Inputs []DispatchInput
+	Error  error
+}
+
+type CullResultMsg struct {
+	Count int
+	Error error
+}
+
+type DBSizeMsg struct {
+	Size int64
+}

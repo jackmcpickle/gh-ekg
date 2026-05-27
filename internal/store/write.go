@@ -1,5 +1,7 @@
 package store
 
+import "time"
+
 // UpsertRepo inserts or ignores a repo row and returns its id.
 func (s *Store) UpsertRepo(owner, name string) (int64, error) {
 	_, err := s.writer.Exec(
@@ -62,6 +64,65 @@ func (s *Store) UpsertStep(st Step) error {
 		st.JobID, st.Number, st.Name, st.Status, st.Conclusion, st.StartedAt, st.CompletedAt, st.DurationMs,
 	)
 	return err
+}
+
+// CacheRunLog inserts or updates a run_log payload.
+func (s *Store) CacheRunLog(runID int64, payload []byte) error {
+	_, err := s.writer.Exec(
+		`INSERT INTO run_log (run_id, fetched_at, payload)
+		 VALUES (?, datetime('now'), ?)
+		 ON CONFLICT(run_id) DO UPDATE SET
+		   fetched_at = datetime('now'),
+		   payload    = excluded.payload`,
+		runID, payload,
+	)
+	return err
+}
+
+// CullOlderThan deletes runs (and dependents) older than days.
+// If logsOnly, only run_log rows are deleted. Returns count of affected rows.
+func (s *Store) CullOlderThan(days int, logsOnly bool) (int, error) {
+	cutoff := time.Now().AddDate(0, 0, -days).Format(time.RFC3339)
+
+	if logsOnly {
+		res, err := s.writer.Exec(
+			`DELETE FROM run_log WHERE run_id IN (SELECT github_id FROM run WHERE created_at < ?)`,
+			cutoff,
+		)
+		if err != nil {
+			return 0, err
+		}
+		n, _ := res.RowsAffected()
+		return int(n), nil
+	}
+
+	tx, err := s.writer.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	stmts := []string{
+		`DELETE FROM step WHERE job_id IN (SELECT github_id FROM job WHERE run_id IN (SELECT github_id FROM run WHERE created_at < ?))`,
+		`DELETE FROM job WHERE run_id IN (SELECT github_id FROM run WHERE created_at < ?)`,
+		`DELETE FROM run_log WHERE run_id IN (SELECT github_id FROM run WHERE created_at < ?)`,
+	}
+	for _, q := range stmts {
+		if _, err := tx.Exec(q, cutoff); err != nil {
+			return 0, err
+		}
+	}
+
+	res, err := tx.Exec(`DELETE FROM run WHERE created_at < ?`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return int(n), nil
 }
 
 // UpsertRun inserts or updates a run row.

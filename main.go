@@ -75,7 +75,7 @@ func run() error {
 	refreshCh <- struct{}{}
 	<-resultCh
 
-	app := tui.NewApp(st, owner, repo, repoID, refreshCh, resultCh, boostCh)
+	app := tui.NewApp(st, client, owner, repo, repoID, refreshCh, resultCh, boostCh)
 	_, err = tea.NewProgram(app).Run()
 	return err
 }

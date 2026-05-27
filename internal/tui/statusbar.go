@@ -26,6 +26,7 @@ type StatusBar struct {
 	activeCount   int
 	rateRemaining int
 	cadence       string
+	dbSize        int64
 }
 
 func NewStatusBar(owner, repo string, width int) StatusBar {
@@ -48,6 +49,10 @@ func (sb *StatusBar) SetPollInfo(activeCount, rateRemaining int) {
 	default:
 		sb.cadence = "60s"
 	}
+}
+
+func (sb *StatusBar) SetDBSize(size int64) {
+	sb.dbSize = size
 }
 
 func (sb *StatusBar) SetWidth(w int) {
@@ -79,6 +84,9 @@ func (sb StatusBar) View() string {
 	repo := fmt.Sprintf("%s/%s", sb.owner, sb.repo)
 
 	var extras []string
+	if sb.dbSize > 0 {
+		extras = append(extras, "DB: "+FormatBytes(sb.dbSize))
+	}
 	if sb.activeCount > 0 {
 		extras = append(extras, fmt.Sprintf("%d running", sb.activeCount))
 	}

@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/jackmcpickle/gh-ekg/internal/github"
 	"github.com/jackmcpickle/gh-ekg/internal/poller"
 	"github.com/jackmcpickle/gh-ekg/internal/store"
 )
@@ -26,11 +27,16 @@ const (
 	ScreenWorkflowRuns Screen = iota
 	ScreenRunDetail
 	ScreenTrend
+	ScreenLogs
+	ScreenDispatch
 )
+
+var cullDayOptions = []int{7, 14, 30, 90}
 
 // App is the root Bubble Tea model: header + two-pane content + status bar.
 type App struct {
 	store  *store.Store
+	client github.Client
 	repoID int64
 	owner  string
 	repo   string
@@ -58,6 +64,24 @@ type App struct {
 	trendTitle   string
 	prevScreen   Screen
 
+	logContent  string
+	logOffset   int
+	logFetching bool
+
+	eventFilter    string
+	eventFilterIdx int
+	eventFilters   []string
+
+	rerunPrompt  bool
+	cullPrompt   bool
+	cullDayIdx   int
+	cullLogsOnly bool
+
+	dispatchInputs []DispatchInput
+	dispatchValues []string
+	dispatchRef    string
+	dispatchCursor int
+
 	header    Header
 	statusBar StatusBar
 	width     int
@@ -67,6 +91,7 @@ type App struct {
 // NewApp constructs an App wired to the real store and poller.
 func NewApp(
 	st *store.Store,
+	client github.Client,
 	owner, repo string,
 	repoID int64,
 	refreshCh chan<- struct{},
@@ -75,14 +100,16 @@ func NewApp(
 ) *App {
 	return &App{
 		store:     st,
+		client:    client,
 		owner:     owner,
 		repo:      repo,
 		repoID:    repoID,
 		refreshCh: refreshCh,
 		pollCh:    pollCh,
 		boostCh:   boostCh,
-		header:    NewHeader(owner, repo, 80),
-		statusBar: NewStatusBar(owner, repo, 80),
+		eventFilters: []string{"", "pull_request", "schedule", "workflow_dispatch", "push"},
+		header:       NewHeader(owner, repo, 80),
+		statusBar:    NewStatusBar(owner, repo, 80),
 	}
 }
 
@@ -90,6 +117,7 @@ func NewApp(
 func (a *App) Init() tea.Cmd {
 	cmds := []tea.Cmd{
 		a.loadWorkflows,
+		a.loadDBSize,
 	}
 	if a.pollCh != nil {
 		cmds = append(cmds, waitForPoll(a.pollCh))
@@ -128,6 +156,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a.updateWorkflowRuns(msg)
 		case ScreenRunDetail:
 			return a.updateRunDetail(msg)
+		case ScreenLogs:
+			return a.updateLogs(msg)
+		case ScreenDispatch:
+			return a.updateDispatch(msg)
 		case ScreenTrend:
 			switch msg.String() {
 			case "esc":
@@ -165,10 +197,64 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.steps = msg.Steps
 		return a, nil
 
+	case LogLoadedMsg:
+		a.logFetching = false
+		if msg.Error != nil {
+			a.logContent = "Error loading logs: " + msg.Error.Error()
+		} else {
+			a.logContent = msg.Content
+		}
+		return a, nil
+
+	case DispatchFormMsg:
+		if msg.Error != nil {
+			a.statusBar.SetStatus(PollError, msg.Error.Error())
+			return a, nil
+		}
+		a.dispatchInputs = msg.Inputs
+		a.dispatchValues = make([]string, len(msg.Inputs))
+		for i, inp := range msg.Inputs {
+			a.dispatchValues[i] = inp.Default
+		}
+		a.dispatchRef = "main"
+		a.dispatchCursor = 0
+		a.screen = ScreenDispatch
+		return a, nil
+
+	case ActuationResultMsg:
+		if msg.Error != nil {
+			errStr := msg.Error.Error()
+			if strings.Contains(errStr, "403") {
+				errStr = "Missing workflow scope — run: gh auth refresh -s workflow"
+			}
+			a.statusBar.SetStatus(PollError, errStr)
+		} else {
+			a.statusBar.SetStatus(PollIdle, msg.Action+" succeeded")
+			if a.boostCh != nil {
+				select {
+				case a.boostCh <- a.selectedRun.GithubID:
+				default:
+				}
+			}
+		}
+		return a, nil
+
 	case TrendDataMsg:
 		a.trendPoints = msg.Points
 		a.trendTitle = msg.Title
 		a.screen = ScreenTrend
+		return a, nil
+
+	case CullResultMsg:
+		if msg.Error != nil {
+			a.statusBar.SetStatus(PollError, msg.Error.Error())
+		} else {
+			a.statusBar.SetStatus(PollIdle, fmt.Sprintf("Culled %d runs", msg.Count))
+		}
+		return a, tea.Batch(a.loadWorkflows, a.loadDBSize)
+
+	case DBSizeMsg:
+		a.statusBar.SetDBSize(msg.Size)
 		return a, nil
 
 	case PollCompleteMsg:
@@ -178,7 +264,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.statusBar.SetStatus(PollIdle, "")
 			a.statusBar.SetPollInfo(msg.Result.ActiveCount, msg.Result.RateRemaining)
 		}
-		cmds := []tea.Cmd{a.loadWorkflows}
+		cmds := []tea.Cmd{a.loadWorkflows, a.loadDBSize}
 		if a.pollCh != nil {
 			cmds = append(cmds, waitForPoll(a.pollCh))
 		}
@@ -201,6 +287,10 @@ func (a *App) render() string {
 		return a.renderDetailScreen()
 	case ScreenTrend:
 		return a.renderTrendScreen()
+	case ScreenLogs:
+		return a.renderLogScreen()
+	case ScreenDispatch:
+		return a.renderDispatchScreen()
 	default:
 		return a.renderWorkflowRunsScreen()
 	}
@@ -231,11 +321,28 @@ func (a *App) renderWorkflowRunsScreen() string {
 		Height(contentHeight).
 		Width(runWidth)
 
-	content := lipgloss.JoinHorizontal(
+	panes := lipgloss.JoinHorizontal(
 		lipgloss.Top,
 		wfStyle.Render(wfPane),
 		runStyle.Render(runPane),
 	)
+
+	var content string
+	if a.cullPrompt {
+		days := cullDayOptions[a.cullDayIdx]
+		mode := "runs+logs"
+		if a.cullLogsOnly {
+			mode = "logs only"
+		}
+		promptStyle := lipgloss.NewStyle().Foreground(ColorRunning).Bold(true)
+		prompt := promptStyle.Render(fmt.Sprintf(
+			" Cull: [1]7d [2]14d [3]30d [4]90d  selected:%dd  [l]ogs-only:%s  [enter] go  [esc] cancel",
+			days, mode,
+		))
+		content = panes + "\n" + prompt
+	} else {
+		content = panes
+	}
 
 	statusStr := a.statusBar.View()
 
@@ -290,10 +397,14 @@ func (a *App) renderWorkflows(width int) string {
 }
 
 func (a *App) renderRuns(width int) string {
+	titleText := " Runs"
+	if a.eventFilter != "" {
+		titleText += " [" + a.eventFilter + "]"
+	}
 	title := lipgloss.NewStyle().
 		Foreground(ColorPrimary).
 		Bold(true).
-		Render(" Runs")
+		Render(titleText)
 
 	if len(a.runs) == 0 {
 		return title + "\n" + lipgloss.NewStyle().Foreground(ColorSecondary).Render(" (no runs)")
@@ -344,6 +455,35 @@ func (a *App) renderRuns(width int) string {
 }
 
 func (a *App) updateWorkflowRuns(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if a.cullPrompt {
+		switch msg.String() {
+		case "1":
+			a.cullDayIdx = 0
+		case "2":
+			a.cullDayIdx = 1
+		case "3":
+			a.cullDayIdx = 2
+		case "4":
+			a.cullDayIdx = 3
+		case "l":
+			a.cullLogsOnly = !a.cullLogsOnly
+		case "enter":
+			a.cullPrompt = false
+			return a, a.executeCull
+		case "esc":
+			a.cullPrompt = false
+		}
+		return a, nil
+	}
+
+	switch msg.String() {
+	case "X":
+		a.cullPrompt = true
+		a.cullDayIdx = 0
+		a.cullLogsOnly = false
+		return a, nil
+	}
+
 	switch a.focusedPane {
 	case PaneWorkflows:
 		switch msg.String() {
@@ -363,6 +503,10 @@ func (a *App) updateWorkflowRuns(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				a.selectedWfID = a.workflows[a.workflowCursor].GithubID
 			}
 			return a, a.loadRuns
+		case "d":
+			if len(a.workflows) > 0 {
+				return a, a.loadWorkflowInputs
+			}
 		}
 
 	case PaneRuns:
@@ -396,6 +540,12 @@ func (a *App) updateWorkflowRuns(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				a.prevScreen = ScreenWorkflowRuns
 				return a, a.loadTrendData
 			}
+		case "/":
+			if len(a.eventFilters) > 0 {
+				a.eventFilterIdx = (a.eventFilterIdx + 1) % len(a.eventFilters)
+				a.eventFilter = a.eventFilters[a.eventFilterIdx]
+				return a, a.loadRuns
+			}
 		case "esc":
 			a.focusedPane = PaneWorkflows
 		}
@@ -404,6 +554,20 @@ func (a *App) updateWorkflowRuns(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) updateRunDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if a.rerunPrompt {
+		switch msg.String() {
+		case "a":
+			a.rerunPrompt = false
+			return a, a.rerunAll
+		case "f":
+			a.rerunPrompt = false
+			return a, a.rerunFailed
+		case "esc":
+			a.rerunPrompt = false
+		}
+		return a, nil
+	}
+
 	switch msg.String() {
 	case "j", "down":
 		if len(a.jobs) > 0 && a.jobCursor < len(a.jobs)-1 {
@@ -417,13 +581,54 @@ func (a *App) updateRunDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			a.jobOffset = clampOffset(a.jobCursor, a.jobOffset, a.detailJobVisible())
 			return a, a.loadSteps
 		}
+	case "R":
+		a.rerunPrompt = true
+		return a, nil
+	case "c":
+		if a.selectedRun.Status == "in_progress" {
+			return a, a.cancelRun
+		}
 	case "t":
 		a.prevScreen = ScreenRunDetail
 		return a, a.loadTrendData
+	case "l":
+		if a.selectedRun.Status == "in_progress" || a.selectedRun.Status == "queued" {
+			a.statusBar.SetStatus(PollIdle, "Logs available when run completes")
+			return a, nil
+		}
+		a.screen = ScreenLogs
+		a.logContent = ""
+		a.logOffset = 0
+		a.logFetching = true
+		return a, a.fetchLog
 	case "esc":
 		a.screen = ScreenWorkflowRuns
 	}
 	return a, nil
+}
+
+func (a *App) rerunAll() tea.Msg {
+	if a.client == nil {
+		return ActuationResultMsg{Action: "rerun", Error: fmt.Errorf("no client")}
+	}
+	err := a.client.RerunRun(a.owner, a.repo, a.selectedRun.GithubID, false)
+	return ActuationResultMsg{Action: "rerun", Error: err}
+}
+
+func (a *App) rerunFailed() tea.Msg {
+	if a.client == nil {
+		return ActuationResultMsg{Action: "rerun-failed", Error: fmt.Errorf("no client")}
+	}
+	err := a.client.RerunRun(a.owner, a.repo, a.selectedRun.GithubID, true)
+	return ActuationResultMsg{Action: "rerun-failed", Error: err}
+}
+
+func (a *App) cancelRun() tea.Msg {
+	if a.client == nil {
+		return ActuationResultMsg{Action: "cancel", Error: fmt.Errorf("no client")}
+	}
+	err := a.client.CancelRun(a.owner, a.repo, a.selectedRun.GithubID)
+	return ActuationResultMsg{Action: "cancel", Error: err}
 }
 
 func (a *App) detailJobVisible() int {
@@ -525,6 +730,12 @@ func (a *App) renderDetailScreen() string {
 	if contentHeight < 1 {
 		contentHeight = 1
 	}
+	if a.rerunPrompt {
+		promptStyle := lipgloss.NewStyle().Foreground(ColorRunning).Bold(true)
+		lines = append(lines, "")
+		lines = append(lines, promptStyle.Render(" Rerun: [a]ll jobs  [f]ailed only  [esc] cancel"))
+	}
+
 	content := strings.Join(lines, "\n")
 	contentStyle := lipgloss.NewStyle().Height(contentHeight).Width(a.width)
 
@@ -611,8 +822,25 @@ func (a *App) loadRuns() tea.Msg {
 	if a.store == nil || a.selectedWfID == 0 {
 		return RunsLoadedMsg{}
 	}
-	runs, _ := a.store.ListRuns(a.selectedWfID)
+	runs, _ := a.store.ListRunsFiltered(a.selectedWfID, a.eventFilter)
 	return RunsLoadedMsg{Runs: runs}
+}
+
+func (a *App) loadDBSize() tea.Msg {
+	if a.store == nil {
+		return DBSizeMsg{}
+	}
+	size, _ := a.store.DBSize()
+	return DBSizeMsg{Size: size}
+}
+
+func (a *App) executeCull() tea.Msg {
+	if a.store == nil {
+		return CullResultMsg{Error: fmt.Errorf("no store")}
+	}
+	days := cullDayOptions[a.cullDayIdx]
+	count, err := a.store.CullOlderThan(days, a.cullLogsOnly)
+	return CullResultMsg{Count: count, Error: err}
 }
 
 // waitForPoll returns a Cmd that blocks until a PollResult arrives on ch.

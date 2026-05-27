@@ -68,6 +68,11 @@ type RateLimitInfo struct {
 	ResetAt   time.Time
 }
 
+type ContentResponse struct {
+	Content  string `json:"content"`
+	Encoding string `json:"encoding"`
+}
+
 type rateLimitResponse struct {
 	Resources struct {
 		Core struct {
