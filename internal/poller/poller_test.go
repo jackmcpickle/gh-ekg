@@ -30,6 +30,14 @@ func (m *mockClient) ListRuns(owner, repo string, page int) ([]github.Run, error
 	return m.runs, nil
 }
 
+func (m *mockClient) ListJobs(owner, repo string, runID int64) ([]github.Job, error) {
+	return nil, nil
+}
+
+func (m *mockClient) RateLimit() (*github.RateLimitInfo, error) {
+	return &github.RateLimitInfo{Remaining: 5000}, nil
+}
+
 func newTestStoreForPoller(t *testing.T) (*store.Store, int64) {
 	t.Helper()
 	s, err := store.New(t.TempDir() + "/test.db")
