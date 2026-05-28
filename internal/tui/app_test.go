@@ -48,6 +48,7 @@ func TestJKNavigateWorkflowCursor(t *testing.T) {
 		{GithubID: 3, Name: "Lint"},
 	}
 	a := newTestApp(t, wfs, nil)
+	a.screen = ScreenWorkflowRuns
 
 	// j moves down
 	m, _ := a.Update(pressKey("j"))
@@ -98,6 +99,7 @@ func TestDownUpNavigateWorkflowCursor(t *testing.T) {
 		{GithubID: 2, Name: "Deploy"},
 	}
 	a := newTestApp(t, wfs, nil)
+	a.screen = ScreenWorkflowRuns
 
 	m, _ := a.Update(pressSpecial(tea.KeyDown))
 	a = m.(*App)
@@ -115,6 +117,7 @@ func TestDownUpNavigateWorkflowCursor(t *testing.T) {
 func TestEnterMovesFocusToRuns(t *testing.T) {
 	wfs := []store.Workflow{{GithubID: 1, Name: "CI"}}
 	a := newTestApp(t, wfs, nil)
+	a.screen = ScreenWorkflowRuns
 
 	m, _ := a.Update(pressSpecial(tea.KeyEnter))
 	a = m.(*App)
@@ -126,6 +129,7 @@ func TestEnterMovesFocusToRuns(t *testing.T) {
 func TestEscReturnsFocusToWorkflows(t *testing.T) {
 	wfs := []store.Workflow{{GithubID: 1, Name: "CI"}}
 	a := newTestApp(t, wfs, nil)
+	a.screen = ScreenWorkflowRuns
 	a.focusedPane = PaneRuns
 
 	m, _ := a.Update(pressSpecial(tea.KeyEscape))
@@ -171,6 +175,7 @@ func TestViewRendersNonEmpty(t *testing.T) {
 		{GithubID: 100, WorkflowID: 1, Status: "completed", Conclusion: "success", RunNumber: 42},
 	}
 	a := newTestApp(t, wfs, runs)
+	a.screen = ScreenWorkflowRuns
 
 	v := a.View()
 	if v.Content == "" {
@@ -327,6 +332,7 @@ func TestLogLoadedMsgUpdatesContent(t *testing.T) {
 func TestSlashKeyCyclesEventFilter(t *testing.T) {
 	wfs := []store.Workflow{{GithubID: 1, Name: "CI"}}
 	a := newTestApp(t, wfs, nil)
+	a.screen = ScreenWorkflowRuns
 	a.focusedPane = PaneRuns
 	a.eventFilters = []string{"", "pull_request", "push"}
 
@@ -457,6 +463,7 @@ func TestActuationResultMsg_Error403(t *testing.T) {
 func TestDKeyOnWorkflowWithPath(t *testing.T) {
 	wfs := []store.Workflow{{GithubID: 1, Name: "CI", Path: ".github/workflows/ci.yml"}}
 	a := newTestApp(t, wfs, nil)
+	a.screen = ScreenWorkflowRuns
 	a.focusedPane = PaneWorkflows
 
 	_, cmd := a.Update(pressKey("d"))
@@ -520,6 +527,7 @@ func TestDispatchFormEscCancels(t *testing.T) {
 func TestXKeyShowsCullPrompt(t *testing.T) {
 	wfs := []store.Workflow{{GithubID: 1, Name: "CI"}}
 	a := newTestApp(t, wfs, nil)
+	a.screen = ScreenWorkflowRuns
 	a.focusedPane = PaneRuns
 
 	m, _ := a.Update(tea.KeyPressMsg{Code: 'X', Text: "X"})
@@ -531,6 +539,7 @@ func TestXKeyShowsCullPrompt(t *testing.T) {
 
 func TestCullPromptEscCancels(t *testing.T) {
 	a := newTestApp(t, nil, nil)
+	a.screen = ScreenWorkflowRuns
 	a.cullPrompt = true
 
 	m, _ := a.Update(pressSpecial(tea.KeyEscape))

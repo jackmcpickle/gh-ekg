@@ -2,11 +2,13 @@ package tui
 
 import (
 	"fmt"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/jackmcpickle/gh-ekg/internal/logparse"
 	"github.com/jackmcpickle/gh-ekg/internal/poller"
+	"github.com/jackmcpickle/gh-ekg/internal/store"
 )
 
 // loadWorkflows is a tea.Cmd that reads workflows from the store.
@@ -102,6 +104,32 @@ func (a *App) loadWorkflowInputs() tea.Msg {
 		return DispatchFormMsg{Error: err}
 	}
 	return DispatchFormMsg{Inputs: inputs}
+}
+
+func (a *App) loadDashboardData() tea.Msg {
+	health := make(map[string][]store.CategoryHealth)
+	failures := make(map[string]*store.FailureInfo)
+	hasActive := false
+	if a.store != nil {
+		for _, cat := range DefaultCategories {
+			h, _ := a.store.CategoryHealth(a.repoID, cat.Events, 10)
+			health[cat.Name] = h
+			f, _ := a.store.LatestFailure(a.repoID, cat.Events)
+			failures[cat.Name] = f
+			for _, ch := range h {
+				if ch.Conclusion == "" {
+					hasActive = true
+				}
+			}
+		}
+	}
+	return DashboardDataMsg{Health: health, Failures: failures, HasActive: hasActive}
+}
+
+func animTick() tea.Cmd {
+	return tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg {
+		return AnimTickMsg{}
+	})
 }
 
 func (a *App) fetchLog() tea.Msg {

@@ -48,3 +48,11 @@ type CullResultMsg struct {
 type DBSizeMsg struct {
 	Size int64
 }
+
+type DashboardDataMsg struct {
+	Health   map[string][]store.CategoryHealth
+	Failures map[string]*store.FailureInfo
+	HasActive bool
+}
+
+type AnimTickMsg struct{}

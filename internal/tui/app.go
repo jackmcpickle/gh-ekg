@@ -23,7 +23,8 @@ const (
 type Screen int
 
 const (
-	ScreenWorkflowRuns Screen = iota
+	ScreenDashboard    Screen = iota
+	ScreenWorkflowRuns
 	ScreenRunDetail
 	ScreenTrend
 	ScreenLogs
@@ -76,6 +77,12 @@ type App struct {
 	cullDayIdx   int
 	cullLogsOnly bool
 
+	dashboardCursor   int
+	dashboardHealth   map[string][]store.CategoryHealth
+	dashboardFailures map[string]*store.FailureInfo
+	selectedCategory  *Category
+	animFrame         int
+
 	dispatchInputs []DispatchInput
 	dispatchValues []string
 	dispatchRef    string
@@ -112,10 +119,10 @@ func NewApp(
 	}
 }
 
-// Init loads workflows and starts listening on the poll channel.
+// Init loads dashboard data and starts listening on the poll channel.
 func (a *App) Init() tea.Cmd {
 	cmds := []tea.Cmd{
-		a.loadWorkflows,
+		a.loadDashboardData,
 		a.loadDBSize,
 	}
 	if a.pollCh != nil {
@@ -151,6 +158,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		switch a.screen {
+		case ScreenDashboard:
+			return a.updateDashboard(msg)
 		case ScreenWorkflowRuns:
 			return a.updateWorkflowRuns(msg)
 		case ScreenRunDetail:
@@ -273,6 +282,33 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.statusBar.SetDBSize(msg.Size)
 		return a, nil
 
+	case DashboardDataMsg:
+		a.dashboardHealth = msg.Health
+		a.dashboardFailures = msg.Failures
+		var cmd tea.Cmd
+		if msg.HasActive {
+			cmd = animTick()
+		}
+		return a, cmd
+
+	case AnimTickMsg:
+		a.animFrame++
+		if a.screen == ScreenDashboard {
+			hasActive := false
+			for _, healths := range a.dashboardHealth {
+				for _, h := range healths {
+					if h.Conclusion == "" {
+						hasActive = true
+						break
+					}
+				}
+			}
+			if hasActive {
+				return a, animTick()
+			}
+		}
+		return a, nil
+
 	case PollCompleteMsg:
 		if msg.Result.Error != nil {
 			a.statusBar.SetStatus(PollError, msg.Result.Error.Error())
@@ -280,9 +316,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.statusBar.SetStatus(PollIdle, "")
 			a.statusBar.SetPollInfo(msg.Result.ActiveCount, msg.Result.RateRemaining)
 		}
-		cmds := []tea.Cmd{a.loadWorkflows, a.loadDBSize}
-		if a.screen == ScreenRunDetail {
-			cmds = append(cmds, a.loadJobs)
+		cmds := []tea.Cmd{a.loadDBSize}
+		if a.screen == ScreenDashboard {
+			cmds = append(cmds, a.loadDashboardData)
+		} else {
+			cmds = append(cmds, a.loadWorkflows)
+			if a.screen == ScreenRunDetail {
+				cmds = append(cmds, a.loadJobs)
+			}
 		}
 		if a.pollCh != nil {
 			cmds = append(cmds, waitForPoll(a.pollCh))
@@ -302,6 +343,8 @@ func (a *App) View() tea.View {
 
 func (a *App) render() string {
 	switch a.screen {
+	case ScreenDashboard:
+		return a.renderDashboardScreen()
 	case ScreenRunDetail:
 		return a.renderDetailScreen()
 	case ScreenTrend:
