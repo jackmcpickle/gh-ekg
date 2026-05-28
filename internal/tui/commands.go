@@ -1,0 +1,145 @@
+package tui
+
+import (
+	"fmt"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/jackmcpickle/gh-ekg/internal/logparse"
+	"github.com/jackmcpickle/gh-ekg/internal/poller"
+)
+
+// loadWorkflows is a tea.Cmd that reads workflows from the store.
+func (a *App) loadWorkflows() tea.Msg {
+	if a.store == nil {
+		return WorkflowsLoadedMsg{}
+	}
+	wfs, _ := a.store.ListWorkflows(a.repoID)
+	return WorkflowsLoadedMsg{Workflows: wfs}
+}
+
+// loadRuns is a tea.Cmd that reads runs from the store.
+func (a *App) loadRuns() tea.Msg {
+	if a.store == nil || a.selectedWfID == 0 {
+		return RunsLoadedMsg{}
+	}
+	runs, _ := a.store.ListRunsFiltered(a.selectedWfID, a.eventFilter)
+	return RunsLoadedMsg{Runs: runs}
+}
+
+// loadJobs is a tea.Cmd that reads jobs for the selected run.
+func (a *App) loadJobs() tea.Msg {
+	if a.store == nil || a.selectedRun.GithubID == 0 {
+		return JobsLoadedMsg{}
+	}
+	jobs, _ := a.store.ListJobs(a.selectedRun.GithubID)
+	return JobsLoadedMsg{Jobs: jobs}
+}
+
+// loadSteps is a tea.Cmd that reads steps for the selected job.
+func (a *App) loadSteps() tea.Msg {
+	if a.store == nil || len(a.jobs) == 0 {
+		return StepsLoadedMsg{}
+	}
+	steps, _ := a.store.ListSteps(a.jobs[a.jobCursor].GithubID)
+	return StepsLoadedMsg{Steps: steps}
+}
+
+func (a *App) loadTrendData() tea.Msg {
+	if a.store == nil || a.selectedWfID == 0 {
+		return TrendDataMsg{}
+	}
+	var title string
+	for _, w := range a.workflows {
+		if w.GithubID == a.selectedWfID {
+			title = w.Name
+			break
+		}
+	}
+	points, _ := a.store.TrendData(a.selectedWfID, 30)
+	return TrendDataMsg{Points: points, Title: " " + title + " — Duration Trend"}
+}
+
+func (a *App) loadDBSize() tea.Msg {
+	if a.store == nil {
+		return DBSizeMsg{}
+	}
+	size, _ := a.store.DBSize()
+	return DBSizeMsg{Size: size}
+}
+
+func (a *App) executeCull() tea.Msg {
+	if a.store == nil {
+		return CullResultMsg{Error: fmt.Errorf("no store")}
+	}
+	days := cullDayOptions[a.cullDayIdx]
+	count, err := a.store.CullOlderThan(days, a.cullLogsOnly)
+	return CullResultMsg{Count: count, Error: err}
+}
+
+// waitForPoll returns a Cmd that blocks until a PollResult arrives on ch.
+func waitForPoll(ch <-chan poller.PollResult) tea.Cmd {
+	return func() tea.Msg {
+		result := <-ch
+		return PollCompleteMsg{Result: result}
+	}
+}
+
+func (a *App) loadWorkflowInputs() tea.Msg {
+	if a.client == nil || len(a.workflows) == 0 {
+		return DispatchFormMsg{Error: fmt.Errorf("no client or workflow")}
+	}
+	wf := a.workflows[a.workflowCursor]
+	if wf.Path == "" {
+		return DispatchFormMsg{Error: fmt.Errorf("workflow has no path")}
+	}
+	content, err := a.client.GetWorkflowFile(a.owner, a.repo, wf.Path)
+	if err != nil {
+		return DispatchFormMsg{Error: err}
+	}
+	inputs, err := parseWorkflowInputs(content)
+	if err != nil {
+		return DispatchFormMsg{Error: err}
+	}
+	return DispatchFormMsg{Inputs: inputs}
+}
+
+func (a *App) fetchLog() tea.Msg {
+	if a.store == nil || a.selectedRun.GithubID == 0 {
+		return LogLoadedMsg{Error: fmt.Errorf("no run selected")}
+	}
+
+	payload, found, err := a.store.GetRunLog(a.selectedRun.GithubID)
+	if err != nil {
+		return LogLoadedMsg{Error: err}
+	}
+	if found {
+		logs, err := logparse.Decode(payload)
+		if err != nil {
+			return LogLoadedMsg{Error: err}
+		}
+		return LogLoadedMsg{Content: formatLogs(logs)}
+	}
+
+	if a.client == nil {
+		return LogLoadedMsg{Error: fmt.Errorf("no client available")}
+	}
+
+	zipData, err := a.client.DownloadRunLog(a.owner, a.repo, a.selectedRun.GithubID)
+	if err != nil {
+		return LogLoadedMsg{Error: err}
+	}
+
+	parsed, err := logparse.ParseZip(zipData)
+	if err != nil {
+		return LogLoadedMsg{Error: err}
+	}
+
+	encoded, err := parsed.Encode()
+	if err != nil {
+		return LogLoadedMsg{Error: err}
+	}
+	a.store.CacheRunLog(a.selectedRun.GithubID, encoded)
+
+	return LogLoadedMsg{Content: formatLogs(parsed)}
+}

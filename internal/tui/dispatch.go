@@ -58,25 +58,6 @@ func parseWorkflowInputs(content []byte) ([]DispatchInput, error) {
 	return inputs, nil
 }
 
-func (a *App) loadWorkflowInputs() tea.Msg {
-	if a.client == nil || len(a.workflows) == 0 {
-		return DispatchFormMsg{Error: fmt.Errorf("no client or workflow")}
-	}
-	wf := a.workflows[a.workflowCursor]
-	if wf.Path == "" {
-		return DispatchFormMsg{Error: fmt.Errorf("workflow has no path")}
-	}
-	content, err := a.client.GetWorkflowFile(a.owner, a.repo, wf.Path)
-	if err != nil {
-		return DispatchFormMsg{Error: err}
-	}
-	inputs, err := parseWorkflowInputs(content)
-	if err != nil {
-		return DispatchFormMsg{Error: err}
-	}
-	return DispatchFormMsg{Inputs: inputs}
-}
-
 func (a *App) updateDispatch(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	totalFields := len(a.dispatchInputs) + 1 // +1 for ref field
 
