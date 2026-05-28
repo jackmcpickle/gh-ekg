@@ -106,6 +106,14 @@ func (a *App) loadWorkflowInputs() tea.Msg {
 	return DispatchFormMsg{Inputs: inputs}
 }
 
+func (a *App) loadTerrainData() tea.Msg {
+	if a.selectedCategory == nil {
+		return TerrainDataMsg{}
+	}
+	runs, _ := a.store.ListTerrainRuns(a.repoID, a.selectedBranch, a.selectedCategory.Events)
+	return TerrainDataMsg{Runs: runs}
+}
+
 func (a *App) loadBranchData() tea.Msg {
 	if a.selectedCategory == nil {
 		return BranchDataMsg{}

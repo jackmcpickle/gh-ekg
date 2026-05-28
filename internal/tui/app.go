@@ -25,6 +25,7 @@ type Screen int
 const (
 	ScreenDashboard    Screen = iota
 	ScreenBranches
+	ScreenTerrainRows
 	ScreenWorkflowRuns
 	ScreenRunDetail
 	ScreenTrend
@@ -90,6 +91,10 @@ type App struct {
 	branchFailures  map[string][]store.FailureInfo
 	branchWfStatus  map[string][]store.WorkflowStatus
 	selectedBranch  string
+
+	terrainRuns   []store.TerrainRun
+	terrainCursor int
+	terrainOffset int
 
 	dispatchInputs []DispatchInput
 	dispatchValues []string
@@ -170,6 +175,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a.updateDashboard(msg)
 		case ScreenBranches:
 			return a.updateBranches(msg)
+		case ScreenTerrainRows:
+			return a.updateTerrain(msg)
 		case ScreenWorkflowRuns:
 			return a.updateWorkflowRuns(msg)
 		case ScreenRunDetail:
@@ -292,6 +299,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.statusBar.SetDBSize(msg.Size)
 		return a, nil
 
+	case TerrainDataMsg:
+		a.terrainRuns = msg.Runs
+		a.terrainCursor = 0
+		a.terrainOffset = 0
+		return a, nil
+
 	case BranchDataMsg:
 		a.branchSummaries = msg.Branches
 		a.branchHealth = msg.Health
@@ -339,6 +352,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, a.loadDashboardData)
 		} else if a.screen == ScreenBranches {
 			cmds = append(cmds, a.loadBranchData)
+		} else if a.screen == ScreenTerrainRows {
+			cmds = append(cmds, a.loadTerrainData)
 		} else {
 			cmds = append(cmds, a.loadWorkflows)
 			if a.screen == ScreenRunDetail {
@@ -367,6 +382,8 @@ func (a *App) render() string {
 		return a.renderDashboardScreen()
 	case ScreenBranches:
 		return a.renderBranchesScreen()
+	case ScreenTerrainRows:
+		return a.renderTerrainScreen()
 	case ScreenRunDetail:
 		return a.renderDetailScreen()
 	case ScreenTrend:

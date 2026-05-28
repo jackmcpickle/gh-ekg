@@ -33,8 +33,8 @@ func (a *App) updateBranches(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if a.branchCursor < total {
 			a.selectedBranch = a.branchSummaries[a.branchCursor].Branch
-			a.screen = ScreenWorkflowRuns
-			return a, a.loadWorkflows
+			a.screen = ScreenTerrainRows
+			return a, a.loadTerrainData
 		}
 	case "esc":
 		a.screen = ScreenDashboard

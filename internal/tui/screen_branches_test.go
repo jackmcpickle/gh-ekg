@@ -103,14 +103,14 @@ func TestBranchEnterTransitions(t *testing.T) {
 
 	m, cmd := a.Update(pressSpecial(tea.KeyEnter))
 	a = m.(*App)
-	if a.screen != ScreenWorkflowRuns {
-		t.Fatalf("want ScreenWorkflowRuns, got %d", a.screen)
+	if a.screen != ScreenTerrainRows {
+		t.Fatalf("want ScreenTerrainRows, got %d", a.screen)
 	}
 	if a.selectedBranch != "main" {
 		t.Fatalf("want selectedBranch=main, got %q", a.selectedBranch)
 	}
 	if cmd == nil {
-		t.Fatal("expected loadWorkflows cmd")
+		t.Fatal("expected loadTerrainData cmd")
 	}
 }
 

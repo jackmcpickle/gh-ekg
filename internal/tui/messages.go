@@ -57,6 +57,10 @@ type DashboardDataMsg struct {
 
 type AnimTickMsg struct{}
 
+type TerrainDataMsg struct {
+	Runs []store.TerrainRun
+}
+
 type BranchDataMsg struct {
 	Branches []store.BranchSummary
 	Health   map[string][]store.CategoryHealth
