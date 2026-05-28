@@ -3,9 +3,11 @@ package tui
 import (
 	"fmt"
 	"image/color"
+	"strings"
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/jackmcpickle/gh-ekg/internal/store"
 )
 
 var (
@@ -17,6 +19,11 @@ var (
 	ColorRunning    = lipgloss.Color("#f5a623")
 	ColorPrimary    = lipgloss.Color("#e8e1d5")
 	ColorSecondary  = lipgloss.Color("#8ba4b8")
+	ColorHeartFull  = lipgloss.Color("#e85d75")
+	ColorHeartEmpty = lipgloss.Color("#4a5568")
+	ColorRowSuccess = lipgloss.Color("#1b2e28")
+	ColorRowFailure = lipgloss.Color("#2e1b1b")
+	ColorRowRunning = lipgloss.Color("#2e2818")
 )
 
 func StatusGlyph(status, conclusion string) string {
@@ -106,4 +113,18 @@ func FormatAge(t time.Time) string {
 		return fmt.Sprintf("%dh ago", int(d.Hours()))
 	}
 	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+}
+
+func RenderHearts(health []store.CategoryHealth, max int) string {
+	fullHeart := lipgloss.NewStyle().Foreground(ColorHeartFull).Render("♥")
+	emptyHeart := lipgloss.NewStyle().Foreground(ColorHeartEmpty).Render("♡")
+	var sb strings.Builder
+	for i := 0; i < max; i++ {
+		if i < len(health) && health[i].Conclusion == "success" {
+			sb.WriteString(fullHeart)
+		} else {
+			sb.WriteString(emptyHeart)
+		}
+	}
+	return sb.String()
 }
