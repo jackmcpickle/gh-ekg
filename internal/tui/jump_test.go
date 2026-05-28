@@ -8,7 +8,7 @@ import (
 )
 
 func TestJumpToFailureFromDashboard(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenDashboard
 	a.selectedCategory = &DefaultCategories[0]
 
@@ -36,7 +36,7 @@ func TestJumpToFailureFromDashboard(t *testing.T) {
 }
 
 func TestJumpToFailureFromBranch(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenBranches
 	a.selectedCategory = &DefaultCategories[0]
 	a.selectedBranch = "main"
@@ -59,7 +59,7 @@ func TestJumpToFailureFromBranch(t *testing.T) {
 }
 
 func TestJumpToFailureFromTerrain(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenTerrainRows
 	a.selectedCategory = &DefaultCategories[0]
 	a.selectedBranch = "feat"
@@ -79,7 +79,7 @@ func TestJumpToFailureFromTerrain(t *testing.T) {
 }
 
 func TestEscFromJumpedLogs_ReturnsToCaller(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenLogs
 	a.logContent = "some logs"
 	a.breadcrumb = &Breadcrumb{
@@ -106,7 +106,7 @@ func TestEscFromJumpedLogs_ReturnsToCaller(t *testing.T) {
 }
 
 func TestEscFromNormalLogs_ReturnsToDetail(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenLogs
 	a.logContent = "some logs"
 
@@ -125,7 +125,7 @@ func TestEscFromNormalLogs_ReturnsToDetail(t *testing.T) {
 }
 
 func TestEscFromDetailToTerrain(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenRunDetail
 	a.prevScreen = ScreenTerrainRows
 	a.selectedCategory = &DefaultCategories[0]
@@ -145,7 +145,7 @@ func TestEscFromDetailToTerrain(t *testing.T) {
 }
 
 func TestDashboardEnterOnFailedTile_JumpsToFailure(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenDashboard
 	a.dashboardFailures = map[string]*store.FailureInfo{
 		DefaultCategories[0].Name: {RunID: 1, RunNumber: 42, StepName: "test"},
@@ -169,7 +169,7 @@ func TestDashboardEnterOnFailedTile_JumpsToFailure(t *testing.T) {
 }
 
 func TestBranchEnterOnFailedBranch_JumpsToFailure(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenBranches
 	a.branchSummaries = []store.BranchSummary{
 		{Branch: "main", LastConclusion: "failure", RunCount: 5},
@@ -196,7 +196,7 @@ func TestBranchEnterOnFailedBranch_JumpsToFailure(t *testing.T) {
 }
 
 func TestTerrainEnterOnFailedRow_JumpsToFailure(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenTerrainRows
 	a.terrainRuns = []store.TerrainRun{
 		{
@@ -224,7 +224,7 @@ func TestTerrainEnterOnFailedRow_JumpsToFailure(t *testing.T) {
 }
 
 func TestTerrainEnterOnSuccessRow_GoesToDetail(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenTerrainRows
 	a.terrainRuns = []store.TerrainRun{
 		{
@@ -248,7 +248,7 @@ func TestTerrainEnterOnSuccessRow_GoesToDetail(t *testing.T) {
 }
 
 func TestEscFromJumpedLogs_ReturnsToBranches(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenLogs
 	a.logContent = "fail logs"
 	a.selectedCategory = &DefaultCategories[0]
@@ -273,7 +273,7 @@ func TestEscFromJumpedLogs_ReturnsToBranches(t *testing.T) {
 }
 
 func TestEscFromJumpedLogs_ReturnsToTerrain(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenLogs
 	a.logContent = "fail logs"
 	a.selectedCategory = &DefaultCategories[0]

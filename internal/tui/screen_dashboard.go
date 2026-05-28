@@ -10,6 +10,27 @@ import (
 )
 
 func (a *App) updateDashboard(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if a.cullPrompt {
+		switch msg.String() {
+		case "1":
+			a.cullDayIdx = 0
+		case "2":
+			a.cullDayIdx = 1
+		case "3":
+			a.cullDayIdx = 2
+		case "4":
+			a.cullDayIdx = 3
+		case "l":
+			a.cullLogsOnly = !a.cullLogsOnly
+		case "enter":
+			a.cullPrompt = false
+			return a, a.executeCull
+		case "esc":
+			a.cullPrompt = false
+		}
+		return a, nil
+	}
+
 	cols := a.dashboardCols()
 	total := len(DefaultCategories)
 
@@ -30,6 +51,11 @@ func (a *App) updateDashboard(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if a.dashboardCursor > 0 {
 			a.dashboardCursor--
 		}
+	case "X":
+		a.cullPrompt = true
+		a.cullDayIdx = 0
+		a.cullLogsOnly = false
+		return a, nil
 	case "enter":
 		if a.dashboardCursor < total {
 			cat := DefaultCategories[a.dashboardCursor]
@@ -111,10 +137,28 @@ func (a *App) renderDashboardScreen() string {
 	if contentHeight < 1 {
 		contentHeight = 1
 	}
+
+	var content string
+	if a.cullPrompt {
+		days := cullDayOptions[a.cullDayIdx]
+		mode := "runs+logs"
+		if a.cullLogsOnly {
+			mode = "logs only"
+		}
+		promptStyle := lipgloss.NewStyle().Foreground(ColorRunning).Bold(true)
+		prompt := promptStyle.Render(fmt.Sprintf(
+			" Cull: [1]7d [2]14d [3]30d [4]90d  selected:%dd  [l]ogs-only:%s  [enter] go  [esc] cancel",
+			days, mode,
+		))
+		content = grid + "\n" + prompt
+	} else {
+		content = grid
+	}
+
 	contentStyle := lipgloss.NewStyle().Height(contentHeight).Width(a.width)
 
 	statusStr := a.statusBar.View()
-	return lipgloss.JoinVertical(lipgloss.Left, headerStr, contentStyle.Render(grid), statusStr)
+	return lipgloss.JoinVertical(lipgloss.Left, headerStr, contentStyle.Render(content), statusStr)
 }
 
 func (a *App) renderCategoryTile(cat Category, health []store.CategoryHealth, failure *store.FailureInfo, tileWidth int, selected bool) string {

@@ -9,14 +9,6 @@ type PollCompleteMsg struct {
 	Result poller.PollResult
 }
 
-type WorkflowsLoadedMsg struct {
-	Workflows []store.Workflow
-}
-
-type RunsLoadedMsg struct {
-	Runs []store.Run
-}
-
 type JobsLoadedMsg struct {
 	Jobs []store.Job
 }

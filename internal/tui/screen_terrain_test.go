@@ -28,7 +28,7 @@ func testTerrainRuns() []store.TerrainRun {
 }
 
 func TestTerrainDataMsgUpdatesRuns(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenTerrainRows
 	a.terrainCursor = 2
 
@@ -48,7 +48,7 @@ func TestTerrainDataMsgUpdatesRuns(t *testing.T) {
 }
 
 func TestTerrainNavigateDown(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenTerrainRows
 	a.terrainRuns = testTerrainRuns()
 
@@ -73,7 +73,7 @@ func TestTerrainNavigateDown(t *testing.T) {
 }
 
 func TestTerrainNavigateUp(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenTerrainRows
 	a.terrainRuns = testTerrainRuns()
 	a.terrainCursor = 2
@@ -99,7 +99,7 @@ func TestTerrainNavigateUp(t *testing.T) {
 }
 
 func TestTerrainEnterOnSuccess(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenTerrainRows
 	a.terrainRuns = testTerrainRuns()
 	a.terrainCursor = 0 // success run
@@ -121,7 +121,7 @@ func TestTerrainEnterOnSuccess(t *testing.T) {
 }
 
 func TestTerrainEscReturnsToBranches(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenTerrainRows
 	a.selectedCategory = &DefaultCategories[0]
 	a.terrainRuns = testTerrainRuns()
@@ -137,7 +137,7 @@ func TestTerrainEscReturnsToBranches(t *testing.T) {
 }
 
 func TestTerrainSlashFilter(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenTerrainRows
 	a.eventFilters = []string{"", "pull_request", "push"}
 	a.terrainRuns = testTerrainRuns()
@@ -165,7 +165,7 @@ func TestTerrainSlashFilter(t *testing.T) {
 }
 
 func TestRenderTerrainScreen_HasColumns(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenTerrainRows
 	a.terrainRuns = testTerrainRuns()
 
@@ -189,7 +189,7 @@ func TestRenderTerrainScreen_HasColumns(t *testing.T) {
 }
 
 func TestRenderTerrainScreen_Empty(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenTerrainRows
 	a.terrainRuns = nil
 

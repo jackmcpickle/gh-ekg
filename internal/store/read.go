@@ -6,6 +6,22 @@ import (
 	"strings"
 )
 
+// GetWorkflow returns a single workflow by github ID.
+func (s *Store) GetWorkflow(githubID int64) (*Workflow, error) {
+	var w Workflow
+	err := s.reader.QueryRow(
+		`SELECT github_id, repo_id, name, COALESCE(path,''), COALESCE(state,'')
+		 FROM workflow WHERE github_id = ?`, githubID,
+	).Scan(&w.GithubID, &w.RepoID, &w.Name, &w.Path, &w.State)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get workflow: %w", err)
+	}
+	return &w, nil
+}
+
 // ListWorkflows returns all workflows for the given repo, ordered by name.
 func (s *Store) ListWorkflows(repoID int64) ([]Workflow, error) {
 	rows, err := s.reader.Query(

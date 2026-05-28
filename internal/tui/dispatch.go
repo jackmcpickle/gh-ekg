@@ -73,8 +73,8 @@ func (a *App) updateDispatch(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter", "ctrl+d":
 		return a, a.submitDispatch
 	case "esc":
-		a.screen = ScreenWorkflowRuns
-		return a, nil
+		a.screen = ScreenDashboard
+		return a, a.loadDashboardData
 	case "backspace":
 		if a.dispatchCursor == 0 && len(a.dispatchRef) > 0 {
 			a.dispatchRef = a.dispatchRef[:len(a.dispatchRef)-1]
@@ -146,8 +146,10 @@ func (a *App) renderDispatchScreen() string {
 	dimStyle := lipgloss.NewStyle().Foreground(ColorSecondary)
 
 	wfName := ""
-	if len(a.workflows) > 0 {
-		wfName = a.workflows[a.workflowCursor].Name
+	if a.store != nil && a.selectedWfID != 0 {
+		if wf, _ := a.store.GetWorkflow(a.selectedWfID); wf != nil {
+			wfName = wf.Name
+		}
 	}
 
 	var lines []string
@@ -209,10 +211,9 @@ func (a *App) renderDispatchScreen() string {
 }
 
 func (a *App) submitDispatch() tea.Msg {
-	if a.client == nil || len(a.workflows) == 0 {
+	if a.client == nil || a.selectedWfID == 0 {
 		return ActuationResultMsg{Action: "dispatch", Error: fmt.Errorf("no client or workflow")}
 	}
-	wf := a.workflows[a.workflowCursor]
 
 	inputs := make(map[string]string)
 	for i, inp := range a.dispatchInputs {
@@ -221,9 +222,9 @@ func (a *App) submitDispatch() tea.Msg {
 		}
 	}
 
-	err := a.client.DispatchWorkflow(a.owner, a.repo, wf.GithubID, a.dispatchRef, inputs)
+	err := a.client.DispatchWorkflow(a.owner, a.repo, a.selectedWfID, a.dispatchRef, inputs)
 	if err == nil {
-		a.screen = ScreenWorkflowRuns
+		a.screen = ScreenDashboard
 	}
 	return ActuationResultMsg{Action: "dispatch", Error: err}
 }

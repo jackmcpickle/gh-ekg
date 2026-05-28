@@ -9,14 +9,14 @@ import (
 )
 
 func TestDashboardIsInitialScreen(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	if a.screen != ScreenDashboard {
 		t.Fatalf("want ScreenDashboard (0), got %d", a.screen)
 	}
 }
 
 func TestDashboardDataMsgUpdatesHealth(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 
 	health := map[string][]store.CategoryHealth{
 		"pr_checks": {{Conclusion: "success"}, {Conclusion: "failure"}},
@@ -36,7 +36,7 @@ func TestDashboardDataMsgUpdatesHealth(t *testing.T) {
 }
 
 func TestDashboardNavigateDown(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.width = 60 // 2 columns
 
 	// cursor starts at 0, down should move by cols (2)
@@ -55,7 +55,7 @@ func TestDashboardNavigateDown(t *testing.T) {
 }
 
 func TestDashboardNavigateRight(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 
 	m, _ := a.Update(pressKey("l"))
 	a = m.(*App)
@@ -71,7 +71,7 @@ func TestDashboardNavigateRight(t *testing.T) {
 }
 
 func TestDashboardEnterTransitions(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 
 	m, cmd := a.Update(pressSpecial(tea.KeyEnter))
 	a = m.(*App)
@@ -90,7 +90,7 @@ func TestDashboardEnterTransitions(t *testing.T) {
 }
 
 func TestRenderCategoryTile_Healthy(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	health := []store.CategoryHealth{
 		{Conclusion: "success"},
 		{Conclusion: "success"},
@@ -107,7 +107,7 @@ func TestRenderCategoryTile_Healthy(t *testing.T) {
 }
 
 func TestRenderCategoryTile_Failed(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	health := []store.CategoryHealth{
 		{Conclusion: "failure"},
 	}
@@ -124,7 +124,7 @@ func TestRenderCategoryTile_Failed(t *testing.T) {
 }
 
 func TestRenderCategoryTile_NoData(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	cat := Category{Name: "test", Label: "Test"}
 	tile := a.renderCategoryTile(cat, nil, nil, 30, false)
 
@@ -134,7 +134,7 @@ func TestRenderCategoryTile_NoData(t *testing.T) {
 }
 
 func TestRenderDashboardScreen_HasGrid(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.dashboardHealth = map[string][]store.CategoryHealth{
 		"pr_checks":   {{Conclusion: "success"}},
 		"recurring":   {},
@@ -153,7 +153,7 @@ func TestRenderDashboardScreen_HasGrid(t *testing.T) {
 }
 
 func TestAnimTickMsg_IncreasesFrame(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.dashboardHealth = map[string][]store.CategoryHealth{
 		"pr_checks": {{Conclusion: ""}}, // active
 	}

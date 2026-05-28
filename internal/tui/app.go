@@ -11,22 +11,13 @@ import (
 	"github.com/jackmcpickle/gh-ekg/internal/store"
 )
 
-// Pane identifies which pane has focus.
-type Pane int
-
-const (
-	PaneWorkflows Pane = iota
-	PaneRuns
-)
-
 // Screen identifies which screen is displayed.
 type Screen int
 
 const (
-	ScreenDashboard    Screen = iota
+	ScreenDashboard   Screen = iota
 	ScreenBranches
 	ScreenTerrainRows
-	ScreenWorkflowRuns
 	ScreenRunDetail
 	ScreenTrend
 	ScreenLogs
@@ -54,15 +45,8 @@ type App struct {
 	pollCh    <-chan poller.PollResult
 	boostCh   chan<- int64
 
-	screen      Screen
-	focusedPane    Pane
-	workflowCursor int
-	workflowOffset int
-	runCursor      int
-	runOffset      int
-	workflows      []store.Workflow
-	runs           []store.Run
-	selectedWfID   int64
+	screen       Screen
+	selectedWfID int64
 
 	selectedRun  store.Run
 	jobs         []store.Job
@@ -185,8 +169,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a.updateBranches(msg)
 		case ScreenTerrainRows:
 			return a.updateTerrain(msg)
-		case ScreenWorkflowRuns:
-			return a.updateWorkflowRuns(msg)
 		case ScreenRunDetail:
 			return a.updateRunDetail(msg)
 		case ScreenLogs:
@@ -198,38 +180,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "esc":
 				a.screen = a.prevScreen
 			}
-		}
-		return a, nil
-
-	case WorkflowsLoadedMsg:
-		a.workflows = msg.Workflows
-		if a.selectedWfID != 0 {
-			found := false
-			for i, w := range a.workflows {
-				if w.GithubID == a.selectedWfID {
-					a.workflowCursor = i
-					a.workflowOffset = clampOffset(a.workflowCursor, a.workflowOffset, a.contentHeight()-1)
-					found = true
-					break
-				}
-			}
-			if !found {
-				a.workflowCursor = 0
-				a.workflowOffset = 0
-				if len(a.workflows) > 0 {
-					a.selectedWfID = a.workflows[0].GithubID
-				}
-			}
-		} else if len(a.workflows) > 0 {
-			a.selectedWfID = a.workflows[0].GithubID
-		}
-		return a, a.loadRuns
-
-	case RunsLoadedMsg:
-		a.runs = msg.Runs
-		if a.runCursor >= len(a.runs) {
-			a.runCursor = 0
-			a.runOffset = 0
 		}
 		return a, nil
 
@@ -301,7 +251,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			a.statusBar.SetStatus(PollIdle, fmt.Sprintf("Culled %d runs", msg.Count))
 		}
-		return a, tea.Batch(a.loadWorkflows, a.loadDBSize)
+		return a, tea.Batch(a.loadDashboardData, a.loadDBSize)
 
 	case DBSizeMsg:
 		a.statusBar.SetDBSize(msg.Size)
@@ -369,17 +319,15 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.statusBar.SetPollInfo(msg.Result.ActiveCount, msg.Result.RateRemaining)
 		}
 		cmds := []tea.Cmd{a.loadDBSize}
-		if a.screen == ScreenDashboard {
+		switch a.screen {
+		case ScreenDashboard:
 			cmds = append(cmds, a.loadDashboardData)
-		} else if a.screen == ScreenBranches {
+		case ScreenBranches:
 			cmds = append(cmds, a.loadBranchData)
-		} else if a.screen == ScreenTerrainRows {
+		case ScreenTerrainRows:
 			cmds = append(cmds, a.loadTerrainData)
-		} else {
-			cmds = append(cmds, a.loadWorkflows)
-			if a.screen == ScreenRunDetail {
-				cmds = append(cmds, a.loadJobs)
-			}
+		case ScreenRunDetail:
+			cmds = append(cmds, a.loadJobs)
 		}
 		if a.pollCh != nil {
 			cmds = append(cmds, waitForPoll(a.pollCh))
@@ -398,23 +346,41 @@ func (a *App) View() tea.View {
 }
 
 func (a *App) render() string {
+	// Update header breadcrumb based on current screen.
 	switch a.screen {
-	case ScreenDashboard:
-		return a.renderDashboardScreen()
 	case ScreenBranches:
+		if a.selectedCategory != nil {
+			a.header = a.header.SetBreadcrumb(a.selectedCategory.Label)
+		}
 		return a.renderBranchesScreen()
 	case ScreenTerrainRows:
+		if a.selectedCategory != nil {
+			a.header = a.header.SetBreadcrumb(a.selectedCategory.Label, a.selectedBranch)
+		}
 		return a.renderTerrainScreen()
 	case ScreenRunDetail:
+		parts := []string{}
+		if a.selectedCategory != nil {
+			parts = append(parts, a.selectedCategory.Label)
+		}
+		if a.selectedBranch != "" {
+			parts = append(parts, a.selectedBranch)
+		}
+		parts = append(parts, fmt.Sprintf("#%d", a.selectedRun.RunNumber))
+		a.header = a.header.SetBreadcrumb(parts...)
 		return a.renderDetailScreen()
 	case ScreenTrend:
+		a.header = a.header.SetBreadcrumb("Trend")
 		return a.renderTrendScreen()
 	case ScreenLogs:
+		a.header = a.header.SetBreadcrumb(fmt.Sprintf("Logs #%d", a.selectedRun.RunNumber))
 		return a.renderLogScreen()
 	case ScreenDispatch:
+		a.header = a.header.SetBreadcrumb("Dispatch")
 		return a.renderDispatchScreen()
 	default:
-		return a.renderWorkflowRunsScreen()
+		a.header = a.header.SetBreadcrumb()
+		return a.renderDashboardScreen()
 	}
 }
 

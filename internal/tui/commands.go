@@ -11,24 +11,6 @@ import (
 	"github.com/jackmcpickle/gh-ekg/internal/store"
 )
 
-// loadWorkflows is a tea.Cmd that reads workflows from the store.
-func (a *App) loadWorkflows() tea.Msg {
-	if a.store == nil {
-		return WorkflowsLoadedMsg{}
-	}
-	wfs, _ := a.store.ListWorkflows(a.repoID)
-	return WorkflowsLoadedMsg{Workflows: wfs}
-}
-
-// loadRuns is a tea.Cmd that reads runs from the store.
-func (a *App) loadRuns() tea.Msg {
-	if a.store == nil || a.selectedWfID == 0 {
-		return RunsLoadedMsg{}
-	}
-	runs, _ := a.store.ListRunsFiltered(a.selectedWfID, a.eventFilter)
-	return RunsLoadedMsg{Runs: runs}
-}
-
 // loadJobs is a tea.Cmd that reads jobs for the selected run.
 func (a *App) loadJobs() tea.Msg {
 	if a.store == nil || a.selectedRun.GithubID == 0 {
@@ -52,11 +34,9 @@ func (a *App) loadTrendData() tea.Msg {
 		return TrendDataMsg{}
 	}
 	var title string
-	for _, w := range a.workflows {
-		if w.GithubID == a.selectedWfID {
-			title = w.Name
-			break
-		}
+	wf, _ := a.store.GetWorkflow(a.selectedWfID)
+	if wf != nil {
+		title = wf.Name
 	}
 	points, _ := a.store.TrendData(a.selectedWfID, 30)
 	return TrendDataMsg{Points: points, Title: " " + title + " — Duration Trend"}
@@ -88,10 +68,13 @@ func waitForPoll(ch <-chan poller.PollResult) tea.Cmd {
 }
 
 func (a *App) loadWorkflowInputs() tea.Msg {
-	if a.client == nil || len(a.workflows) == 0 {
+	if a.client == nil || a.store == nil || a.selectedWfID == 0 {
 		return DispatchFormMsg{Error: fmt.Errorf("no client or workflow")}
 	}
-	wf := a.workflows[a.workflowCursor]
+	wf, err := a.store.GetWorkflow(a.selectedWfID)
+	if err != nil || wf == nil {
+		return DispatchFormMsg{Error: fmt.Errorf("workflow not found")}
+	}
 	if wf.Path == "" {
 		return DispatchFormMsg{Error: fmt.Errorf("workflow has no path")}
 	}

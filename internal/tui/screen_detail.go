@@ -44,6 +44,7 @@ func (a *App) updateRunDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return a, a.cancelRun
 		}
 	case "t":
+		a.selectedWfID = a.selectedRun.WorkflowID
 		a.prevScreen = ScreenRunDetail
 		return a, a.loadTrendData
 	case "l":
@@ -62,7 +63,8 @@ func (a *App) updateRunDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			a.prevScreen = 0
 			return a, a.loadTerrainData
 		}
-		a.screen = ScreenWorkflowRuns
+		a.screen = ScreenDashboard
+		return a, a.loadDashboardData
 	}
 	return a, nil
 }

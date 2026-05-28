@@ -7,11 +7,12 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// Header renders the top bar: " gh-ekg --- owner/repo ---...---"
+// Header renders the top bar with optional breadcrumb trail.
 type Header struct {
-	owner string
-	repo  string
-	width int
+	owner      string
+	repo       string
+	width      int
+	breadcrumb string
 }
 
 func NewHeader(owner, repo string, width int) Header {
@@ -24,6 +25,12 @@ func (h Header) SetWidth(w int) Header {
 	return h
 }
 
+// SetBreadcrumb returns a copy with updated breadcrumb trail.
+func (h Header) SetBreadcrumb(parts ...string) Header {
+	h.breadcrumb = strings.Join(parts, " > ")
+	return h
+}
+
 func (h Header) View() string {
 	style := lipgloss.NewStyle().
 		Foreground(ColorPrimary).
@@ -31,7 +38,11 @@ func (h Header) View() string {
 		Bold(true)
 
 	repo := fmt.Sprintf("%s/%s", h.owner, h.repo)
-	content := fmt.Sprintf(" gh-ekg  %s ", repo)
+	content := fmt.Sprintf(" gh-ekg  %s", repo)
+	if h.breadcrumb != "" {
+		content += "  " + h.breadcrumb
+	}
+	content += " "
 
 	if h.width > len(content) {
 		pad := h.width - len(content)

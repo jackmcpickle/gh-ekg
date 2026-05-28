@@ -9,7 +9,7 @@ import (
 )
 
 func TestBranchesEnterFromDashboard(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 
 	m, cmd := a.Update(pressSpecial(tea.KeyEnter))
 	a = m.(*App)
@@ -25,7 +25,7 @@ func TestBranchesEnterFromDashboard(t *testing.T) {
 }
 
 func TestBranchDataMsgUpdatesBranches(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenBranches
 	a.branchCursor = 3 // should reset
 
@@ -66,7 +66,7 @@ func TestBranchDataMsgUpdatesBranches(t *testing.T) {
 }
 
 func TestBranchNavigateDown(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenBranches
 	a.width = 60 // 2 columns
 	a.branchSummaries = []store.BranchSummary{
@@ -81,7 +81,7 @@ func TestBranchNavigateDown(t *testing.T) {
 }
 
 func TestBranchNavigateRight(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenBranches
 	a.branchSummaries = []store.BranchSummary{
 		{Branch: "main"}, {Branch: "dev"}, {Branch: "feat"},
@@ -95,7 +95,7 @@ func TestBranchNavigateRight(t *testing.T) {
 }
 
 func TestBranchEnterTransitions(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenBranches
 	a.branchSummaries = []store.BranchSummary{
 		{Branch: "main", LastConclusion: "success", RunCount: 5},
@@ -115,7 +115,7 @@ func TestBranchEnterTransitions(t *testing.T) {
 }
 
 func TestBranchEscReturnsToDashboard(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	a.screen = ScreenBranches
 	a.branchSummaries = []store.BranchSummary{{Branch: "main"}}
 
@@ -130,7 +130,7 @@ func TestBranchEscReturnsToDashboard(t *testing.T) {
 }
 
 func TestRenderBranchTile_WithFailure(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	branch := store.BranchSummary{Branch: "feature/broken", LastConclusion: "failure", RunCount: 3}
 	health := []store.CategoryHealth{{Conclusion: "failure"}, {Conclusion: "success"}}
 	failures := []store.FailureInfo{{RunNumber: 10, StepName: "lint"}}
@@ -156,7 +156,7 @@ func TestRenderBranchTile_WithFailure(t *testing.T) {
 }
 
 func TestRenderBranchTile_Healthy(t *testing.T) {
-	a := newTestApp(t, nil, nil)
+	a := newTestApp(t)
 	branch := store.BranchSummary{Branch: "main", LastConclusion: "success", RunCount: 10}
 	health := []store.CategoryHealth{{Conclusion: "success"}, {Conclusion: "success"}}
 	wfStatus := []store.WorkflowStatus{

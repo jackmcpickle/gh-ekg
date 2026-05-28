@@ -53,6 +53,17 @@ func (a *App) updateTerrain(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			a.steps = nil
 			return a, a.loadJobs
 		}
+	case "d":
+		if a.terrainCursor < total {
+			a.selectedWfID = a.terrainRuns[a.terrainCursor].WorkflowID
+			return a, a.loadWorkflowInputs
+		}
+	case "t":
+		if a.terrainCursor < total {
+			a.selectedWfID = a.terrainRuns[a.terrainCursor].WorkflowID
+			a.prevScreen = ScreenTerrainRows
+			return a, a.loadTrendData
+		}
 	case "esc":
 		a.screen = ScreenBranches
 		return a, a.loadBranchData
