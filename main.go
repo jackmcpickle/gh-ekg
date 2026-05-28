@@ -14,7 +14,13 @@ import (
 	"github.com/jackmcpickle/gh-ekg/internal/tui"
 )
 
+var version = "dev"
+
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-v") {
+		fmt.Println("gh-ekg " + version)
+		os.Exit(0)
+	}
 	if err := run(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
