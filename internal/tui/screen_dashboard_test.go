@@ -75,8 +75,8 @@ func TestDashboardEnterTransitions(t *testing.T) {
 
 	m, cmd := a.Update(pressSpecial(tea.KeyEnter))
 	a = m.(*App)
-	if a.screen != ScreenWorkflowRuns {
-		t.Fatalf("want ScreenWorkflowRuns, got %d", a.screen)
+	if a.screen != ScreenBranches {
+		t.Fatalf("want ScreenBranches, got %d", a.screen)
 	}
 	if a.selectedCategory == nil {
 		t.Fatal("selectedCategory should be set")
@@ -85,7 +85,7 @@ func TestDashboardEnterTransitions(t *testing.T) {
 		t.Fatalf("want category %q, got %q", DefaultCategories[0].Name, a.selectedCategory.Name)
 	}
 	if cmd == nil {
-		t.Fatal("expected loadWorkflows cmd")
+		t.Fatal("expected loadBranchData cmd")
 	}
 }
 

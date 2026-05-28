@@ -33,8 +33,8 @@ func (a *App) updateDashboard(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if a.dashboardCursor < total {
 			a.selectedCategory = &DefaultCategories[a.dashboardCursor]
-			a.screen = ScreenWorkflowRuns
-			return a, a.loadWorkflows
+			a.screen = ScreenBranches
+			return a, a.loadBranchData
 		}
 	}
 	return a, nil

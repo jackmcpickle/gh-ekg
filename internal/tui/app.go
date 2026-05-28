@@ -24,6 +24,7 @@ type Screen int
 
 const (
 	ScreenDashboard    Screen = iota
+	ScreenBranches
 	ScreenWorkflowRuns
 	ScreenRunDetail
 	ScreenTrend
@@ -82,6 +83,13 @@ type App struct {
 	dashboardFailures map[string]*store.FailureInfo
 	selectedCategory  *Category
 	animFrame         int
+
+	branchSummaries []store.BranchSummary
+	branchCursor    int
+	branchHealth    map[string][]store.CategoryHealth
+	branchFailures  map[string][]store.FailureInfo
+	branchWfStatus  map[string][]store.WorkflowStatus
+	selectedBranch  string
 
 	dispatchInputs []DispatchInput
 	dispatchValues []string
@@ -160,6 +168,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch a.screen {
 		case ScreenDashboard:
 			return a.updateDashboard(msg)
+		case ScreenBranches:
+			return a.updateBranches(msg)
 		case ScreenWorkflowRuns:
 			return a.updateWorkflowRuns(msg)
 		case ScreenRunDetail:
@@ -282,6 +292,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.statusBar.SetDBSize(msg.Size)
 		return a, nil
 
+	case BranchDataMsg:
+		a.branchSummaries = msg.Branches
+		a.branchHealth = msg.Health
+		a.branchFailures = msg.Failures
+		a.branchWfStatus = msg.WfStatus
+		a.branchCursor = 0
+		return a, nil
+
 	case DashboardDataMsg:
 		a.dashboardHealth = msg.Health
 		a.dashboardFailures = msg.Failures
@@ -319,6 +337,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds := []tea.Cmd{a.loadDBSize}
 		if a.screen == ScreenDashboard {
 			cmds = append(cmds, a.loadDashboardData)
+		} else if a.screen == ScreenBranches {
+			cmds = append(cmds, a.loadBranchData)
 		} else {
 			cmds = append(cmds, a.loadWorkflows)
 			if a.screen == ScreenRunDetail {
@@ -345,6 +365,8 @@ func (a *App) render() string {
 	switch a.screen {
 	case ScreenDashboard:
 		return a.renderDashboardScreen()
+	case ScreenBranches:
+		return a.renderBranchesScreen()
 	case ScreenRunDetail:
 		return a.renderDetailScreen()
 	case ScreenTrend:

@@ -56,3 +56,10 @@ type DashboardDataMsg struct {
 }
 
 type AnimTickMsg struct{}
+
+type BranchDataMsg struct {
+	Branches []store.BranchSummary
+	Health   map[string][]store.CategoryHealth
+	Failures map[string][]store.FailureInfo
+	WfStatus map[string][]store.WorkflowStatus
+}

@@ -106,6 +106,28 @@ func (a *App) loadWorkflowInputs() tea.Msg {
 	return DispatchFormMsg{Inputs: inputs}
 }
 
+func (a *App) loadBranchData() tea.Msg {
+	if a.selectedCategory == nil {
+		return BranchDataMsg{}
+	}
+	events := a.selectedCategory.Events
+	branches, _ := a.store.ListBranchesForCategory(a.repoID, events)
+
+	health := make(map[string][]store.CategoryHealth)
+	failures := make(map[string][]store.FailureInfo)
+	wfStatus := make(map[string][]store.WorkflowStatus)
+
+	for _, b := range branches {
+		h, _ := a.store.BranchHealth(a.repoID, b.Branch, events, 10)
+		health[b.Branch] = h
+		f, _ := a.store.BranchFailures(a.repoID, b.Branch, events)
+		failures[b.Branch] = f
+		ws, _ := a.store.WorkflowStatusForBranch(a.repoID, b.Branch, events)
+		wfStatus[b.Branch] = ws
+	}
+	return BranchDataMsg{Branches: branches, Health: health, Failures: failures, WfStatus: wfStatus}
+}
+
 func (a *App) loadDashboardData() tea.Msg {
 	health := make(map[string][]store.CategoryHealth)
 	failures := make(map[string]*store.FailureInfo)
