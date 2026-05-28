@@ -57,6 +57,11 @@ func (a *App) updateRunDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		a.logFetching = true
 		return a, a.fetchLog
 	case "esc":
+		if a.prevScreen == ScreenTerrainRows {
+			a.screen = ScreenTerrainRows
+			a.prevScreen = 0
+			return a, a.loadTerrainData
+		}
 		a.screen = ScreenWorkflowRuns
 	}
 	return a, nil

@@ -32,6 +32,12 @@ func (a *App) updateDashboard(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "enter":
 		if a.dashboardCursor < total {
+			cat := DefaultCategories[a.dashboardCursor]
+			failure := a.dashboardFailures[cat.Name]
+			if failure != nil {
+				a.selectedCategory = &cat
+				return a, a.jumpToFailure(*failure)
+			}
 			a.selectedCategory = &DefaultCategories[a.dashboardCursor]
 			a.screen = ScreenBranches
 			return a, a.loadBranchData

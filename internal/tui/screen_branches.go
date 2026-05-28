@@ -32,7 +32,13 @@ func (a *App) updateBranches(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "enter":
 		if a.branchCursor < total {
-			a.selectedBranch = a.branchSummaries[a.branchCursor].Branch
+			branch := a.branchSummaries[a.branchCursor].Branch
+			failures := a.branchFailures[branch]
+			if len(failures) > 0 {
+				a.selectedBranch = branch
+				return a, a.jumpToFailure(failures[0])
+			}
+			a.selectedBranch = branch
 			a.screen = ScreenTerrainRows
 			return a, a.loadTerrainData
 		}

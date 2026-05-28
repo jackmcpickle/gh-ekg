@@ -35,6 +35,13 @@ const (
 
 var cullDayOptions = []int{7, 14, 30, 90}
 
+// Breadcrumb tracks where the user jumped from so Esc can walk back.
+type Breadcrumb struct {
+	Category   *Category
+	Branch     string
+	FromScreen Screen
+}
+
 // App is the root Bubble Tea model: header + two-pane content + status bar.
 type App struct {
 	store  *store.Store
@@ -65,6 +72,7 @@ type App struct {
 	trendPoints  []store.TrendPoint
 	trendTitle   string
 	prevScreen   Screen
+	breadcrumb   *Breadcrumb
 
 	logContent  string
 	logOffset   int
@@ -312,6 +320,19 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.branchWfStatus = msg.WfStatus
 		a.branchCursor = 0
 		return a, nil
+
+	case JumpToFailureMsg:
+		a.breadcrumb = &Breadcrumb{
+			Category:   a.selectedCategory,
+			Branch:     a.selectedBranch,
+			FromScreen: a.screen,
+		}
+		a.selectedRun = store.Run{GithubID: msg.Info.RunID, RunNumber: msg.Info.RunNumber}
+		a.screen = ScreenLogs
+		a.logContent = ""
+		a.logOffset = 0
+		a.logFetching = true
+		return a, a.fetchLog
 
 	case DashboardDataMsg:
 		a.dashboardHealth = msg.Health

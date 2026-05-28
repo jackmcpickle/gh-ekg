@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/jackmcpickle/gh-ekg/internal/store"
 )
 
 func (a *App) updateTerrain(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -33,7 +35,17 @@ func (a *App) updateTerrain(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "enter":
 		if a.terrainCursor < total {
-			a.selectedRun = a.terrainRuns[a.terrainCursor].Run
+			tr := a.terrainRuns[a.terrainCursor]
+			if tr.Conclusion == "failure" && tr.FailingStep != "" {
+				return a, a.jumpToFailure(store.FailureInfo{
+					RunID:        tr.GithubID,
+					RunNumber:    tr.RunNumber,
+					WorkflowName: tr.WorkflowName,
+					StepName:     tr.FailingStep,
+				})
+			}
+			a.prevScreen = ScreenTerrainRows
+			a.selectedRun = tr.Run
 			a.screen = ScreenRunDetail
 			a.jobCursor = 0
 			a.jobOffset = 0

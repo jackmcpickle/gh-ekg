@@ -67,3 +67,7 @@ type BranchDataMsg struct {
 	Failures map[string][]store.FailureInfo
 	WfStatus map[string][]store.WorkflowStatus
 }
+
+type JumpToFailureMsg struct {
+	Info store.FailureInfo
+}

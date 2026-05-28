@@ -25,6 +25,22 @@ func (a *App) updateLogs(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			a.logOffset--
 		}
 	case "esc":
+		if a.breadcrumb != nil {
+			fromScreen := a.breadcrumb.FromScreen
+			a.breadcrumb = nil
+			a.logContent = ""
+			a.logOffset = 0
+			a.screen = fromScreen
+			switch fromScreen {
+			case ScreenDashboard:
+				return a, a.loadDashboardData
+			case ScreenBranches:
+				return a, a.loadBranchData
+			case ScreenTerrainRows:
+				return a, a.loadTerrainData
+			}
+			return a, nil
+		}
 		a.screen = ScreenRunDetail
 		a.logContent = ""
 		a.logOffset = 0

@@ -156,6 +156,12 @@ func (a *App) loadDashboardData() tea.Msg {
 	return DashboardDataMsg{Health: health, Failures: failures, HasActive: hasActive}
 }
 
+func (a *App) jumpToFailure(info store.FailureInfo) tea.Cmd {
+	return func() tea.Msg {
+		return JumpToFailureMsg{Info: info}
+	}
+}
+
 func animTick() tea.Cmd {
 	return tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg {
 		return AnimTickMsg{}
