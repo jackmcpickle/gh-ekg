@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 )
 
 // ListWorkflows returns all workflows for the given repo, ordered by name.
@@ -267,6 +268,305 @@ func (s *Store) StepTrendData(workflowID int64, stepName string, limit int) ([]T
 	}
 	if out == nil {
 		out = []TrendPoint{}
+	}
+	return out, nil
+}
+
+// inClause builds an IN (?,?,?) clause and matching args slice.
+func inClause(events []string) (string, []any) {
+	placeholders := make([]string, len(events))
+	args := make([]any, len(events))
+	for i, e := range events {
+		placeholders[i] = "?"
+		args[i] = e
+	}
+	return "IN (" + strings.Join(placeholders, ",") + ")", args
+}
+
+// CategoryHealth returns last N run conclusions for runs matching any of the given events.
+func (s *Store) CategoryHealth(repoID int64, events []string, limit int) ([]CategoryHealth, error) {
+	in, args := inClause(events)
+	allArgs := []any{repoID}
+	allArgs = append(allArgs, args...)
+	allArgs = append(allArgs, limit)
+
+	rows, err := s.reader.Query(
+		fmt.Sprintf(`SELECT COALESCE(conclusion,'') FROM run WHERE repo_id = ? AND event %s ORDER BY created_at DESC LIMIT ?`, in),
+		allArgs...,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("category health: %w", err)
+	}
+	defer rows.Close()
+
+	var out []CategoryHealth
+	for rows.Next() {
+		var h CategoryHealth
+		if err := rows.Scan(&h.Conclusion); err != nil {
+			return nil, fmt.Errorf("scan category health: %w", err)
+		}
+		out = append(out, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows err: %w", err)
+	}
+	if out == nil {
+		out = []CategoryHealth{}
+	}
+	return out, nil
+}
+
+// BranchHealth returns last N run conclusions for a specific branch and events.
+func (s *Store) BranchHealth(repoID int64, branch string, events []string, limit int) ([]CategoryHealth, error) {
+	in, args := inClause(events)
+	allArgs := []any{repoID, branch}
+	allArgs = append(allArgs, args...)
+	allArgs = append(allArgs, limit)
+
+	rows, err := s.reader.Query(
+		fmt.Sprintf(`SELECT COALESCE(conclusion,'') FROM run WHERE repo_id = ? AND head_branch = ? AND event %s ORDER BY created_at DESC LIMIT ?`, in),
+		allArgs...,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("branch health: %w", err)
+	}
+	defer rows.Close()
+
+	var out []CategoryHealth
+	for rows.Next() {
+		var h CategoryHealth
+		if err := rows.Scan(&h.Conclusion); err != nil {
+			return nil, fmt.Errorf("scan branch health: %w", err)
+		}
+		out = append(out, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows err: %w", err)
+	}
+	if out == nil {
+		out = []CategoryHealth{}
+	}
+	return out, nil
+}
+
+// ListBranchesForCategory returns distinct branches with latest conclusion and run count.
+func (s *Store) ListBranchesForCategory(repoID int64, events []string) ([]BranchSummary, error) {
+	in, args := inClause(events)
+
+	query := fmt.Sprintf(`
+		SELECT head_branch, COUNT(*) as run_count,
+		       (SELECT COALESCE(conclusion,'') FROM run r2
+		        WHERE r2.head_branch = r.head_branch AND r2.repo_id = r.repo_id
+		          AND r2.event %s
+		        ORDER BY r2.created_at DESC LIMIT 1) as last_conclusion,
+		       MAX(created_at) as latest
+		FROM run r
+		WHERE repo_id = ? AND event %s
+		GROUP BY head_branch
+		ORDER BY latest DESC
+		LIMIT 20`, in, in)
+
+	// Args order: subquery events, outer repo_id, outer events
+	allArgs := make([]any, 0, len(args)*2+1)
+	allArgs = append(allArgs, args...)
+	allArgs = append(allArgs, repoID)
+	allArgs = append(allArgs, args...)
+
+	rows, err := s.reader.Query(query, allArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("list branches: %w", err)
+	}
+	defer rows.Close()
+
+	var out []BranchSummary
+	for rows.Next() {
+		var b BranchSummary
+		var latest string
+		if err := rows.Scan(&b.Branch, &b.RunCount, &b.LastConclusion, &latest); err != nil {
+			return nil, fmt.Errorf("scan branch: %w", err)
+		}
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows err: %w", err)
+	}
+	if out == nil {
+		out = []BranchSummary{}
+	}
+	return out, nil
+}
+
+// LatestFailure finds the most recent failed run and its first failing step.
+func (s *Store) LatestFailure(repoID int64, events []string) (*FailureInfo, error) {
+	in, args := inClause(events)
+	allArgs := []any{repoID}
+	allArgs = append(allArgs, args...)
+
+	query := fmt.Sprintf(`
+		SELECT r.github_id, r.run_number, COALESCE(w.name,''), COALESCE(j.name,''), COALESCE(s.name,'')
+		FROM run r
+		JOIN workflow w ON w.github_id = r.workflow_id
+		JOIN job j ON j.run_id = r.github_id
+		JOIN step s ON s.job_id = j.github_id
+		WHERE r.repo_id = ? AND r.event %s
+		  AND r.conclusion = 'failure'
+		  AND s.conclusion = 'failure'
+		ORDER BY r.created_at DESC, j.github_id ASC, s.number ASC
+		LIMIT 1`, in)
+
+	var fi FailureInfo
+	err := s.reader.QueryRow(query, allArgs...).Scan(
+		&fi.RunID, &fi.RunNumber, &fi.WorkflowName, &fi.JobName, &fi.StepName,
+	)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("latest failure: %w", err)
+	}
+	return &fi, nil
+}
+
+// BranchFailures returns recent failures for a specific branch.
+func (s *Store) BranchFailures(repoID int64, branch string, events []string) ([]FailureInfo, error) {
+	in, args := inClause(events)
+	allArgs := []any{repoID, branch}
+	allArgs = append(allArgs, args...)
+
+	query := fmt.Sprintf(`
+		SELECT r.github_id, r.run_number, COALESCE(w.name,''), COALESCE(j.name,''), COALESCE(s.name,'')
+		FROM run r
+		JOIN workflow w ON w.github_id = r.workflow_id
+		JOIN job j ON j.run_id = r.github_id
+		JOIN step s ON s.job_id = j.github_id
+		WHERE r.repo_id = ? AND r.head_branch = ? AND r.event %s
+		  AND r.conclusion = 'failure'
+		  AND s.conclusion = 'failure'
+		ORDER BY r.created_at DESC, j.github_id ASC, s.number ASC
+		LIMIT 10`, in)
+
+	rows, err := s.reader.Query(query, allArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("branch failures: %w", err)
+	}
+	defer rows.Close()
+
+	var out []FailureInfo
+	for rows.Next() {
+		var fi FailureInfo
+		if err := rows.Scan(&fi.RunID, &fi.RunNumber, &fi.WorkflowName, &fi.JobName, &fi.StepName); err != nil {
+			return nil, fmt.Errorf("scan branch failure: %w", err)
+		}
+		out = append(out, fi)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows err: %w", err)
+	}
+	if out == nil {
+		out = []FailureInfo{}
+	}
+	return out, nil
+}
+
+// ListTerrainRuns returns runs with workflow name and failing step for a branch.
+func (s *Store) ListTerrainRuns(repoID int64, branch string, events []string) ([]TerrainRun, error) {
+	in, args := inClause(events)
+	allArgs := []any{repoID, branch}
+	allArgs = append(allArgs, args...)
+
+	query := fmt.Sprintf(`
+		SELECT r.github_id, r.workflow_id, r.repo_id, r.run_number,
+		       COALESCE(r.event,''), COALESCE(r.status,''), COALESCE(r.conclusion,''),
+		       COALESCE(r.head_branch,''), COALESCE(r.head_sha,''), COALESCE(r.actor,''),
+		       COALESCE(r.created_at,''), COALESCE(r.started_at,''), COALESCE(r.updated_at,''),
+		       COALESCE(r.duration_ms,0),
+		       COALESCE(w.name,''),
+		       COALESCE((
+		         SELECT s.name FROM step s
+		         JOIN job j ON j.github_id = s.job_id
+		         WHERE j.run_id = r.github_id AND s.conclusion = 'failure'
+		         ORDER BY j.github_id ASC, s.number ASC LIMIT 1
+		       ),'')
+		FROM run r
+		JOIN workflow w ON w.github_id = r.workflow_id
+		WHERE r.repo_id = ? AND r.head_branch = ? AND r.event %s
+		ORDER BY r.created_at DESC
+		LIMIT 50`, in)
+
+	rows, err := s.reader.Query(query, allArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("list terrain runs: %w", err)
+	}
+	defer rows.Close()
+
+	var out []TerrainRun
+	for rows.Next() {
+		var tr TerrainRun
+		if err := rows.Scan(
+			&tr.GithubID, &tr.WorkflowID, &tr.RepoID, &tr.RunNumber,
+			&tr.Event, &tr.Status, &tr.Conclusion, &tr.HeadBranch, &tr.HeadSHA, &tr.Actor,
+			&tr.CreatedAt, &tr.StartedAt, &tr.UpdatedAt, &tr.DurationMs,
+			&tr.WorkflowName, &tr.FailingStep,
+		); err != nil {
+			return nil, fmt.Errorf("scan terrain run: %w", err)
+		}
+		out = append(out, tr)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows err: %w", err)
+	}
+	if out == nil {
+		out = []TerrainRun{}
+	}
+	return out, nil
+}
+
+// WorkflowStatusForBranch returns latest conclusion per workflow for a branch.
+func (s *Store) WorkflowStatusForBranch(repoID int64, branch string, events []string) ([]WorkflowStatus, error) {
+	in, args := inClause(events)
+	allArgs := []any{repoID, branch}
+	allArgs = append(allArgs, args...)
+
+	query := fmt.Sprintf(`
+		SELECT w.name, COALESCE(r.conclusion,''),
+		       COALESCE((
+		         SELECT s.name FROM step s
+		         JOIN job j ON j.github_id = s.job_id
+		         WHERE j.run_id = r.github_id AND s.conclusion = 'failure'
+		         ORDER BY j.github_id ASC, s.number ASC LIMIT 1
+		       ),'')
+		FROM run r
+		JOIN workflow w ON w.github_id = r.workflow_id
+		WHERE r.repo_id = ? AND r.head_branch = ? AND r.event %s
+		  AND r.created_at = (
+		    SELECT MAX(r2.created_at) FROM run r2
+		    WHERE r2.workflow_id = r.workflow_id AND r2.repo_id = r.repo_id
+		      AND r2.head_branch = r.head_branch AND r2.event %s
+		  )
+		GROUP BY w.github_id`, in, in)
+
+	// Duplicate event args for the subquery
+	allArgs = append(allArgs, args...)
+
+	rows, err := s.reader.Query(query, allArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("workflow status: %w", err)
+	}
+	defer rows.Close()
+
+	var out []WorkflowStatus
+	for rows.Next() {
+		var ws WorkflowStatus
+		if err := rows.Scan(&ws.WorkflowName, &ws.Conclusion, &ws.FailingStep); err != nil {
+			return nil, fmt.Errorf("scan workflow status: %w", err)
+		}
+		out = append(out, ws)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows err: %w", err)
+	}
+	if out == nil {
+		out = []WorkflowStatus{}
 	}
 	return out, nil
 }

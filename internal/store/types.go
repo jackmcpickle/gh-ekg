@@ -53,3 +53,33 @@ type TrendPoint struct {
 	DurationMs int64
 	Conclusion string
 }
+
+type FailureInfo struct {
+	RunID        int64
+	RunNumber    int
+	WorkflowName string
+	JobName      string
+	StepName     string
+}
+
+type CategoryHealth struct {
+	Conclusion string
+}
+
+type BranchSummary struct {
+	Branch         string
+	LastConclusion string
+	RunCount       int
+}
+
+type WorkflowStatus struct {
+	WorkflowName string
+	Conclusion   string
+	FailingStep  string
+}
+
+type TerrainRun struct {
+	Run
+	WorkflowName string
+	FailingStep  string
+}
